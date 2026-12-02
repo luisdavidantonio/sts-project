@@ -34,5 +34,5 @@ jobs:
         shell: python
       
       - name: Run tests
-        run: pytest -q
+        run: pytest -v --disable-warnings
         shell: bash
