@@ -1,0 +1,21 @@
+,dataset,gold,pred,error,s1,s2
+0,MSRpar,1.4,3.4645723153649177,2.064572315364918,"RT Jones analyst Juli Niemann said Grant was ""the one we were all pulling for.","He has a very good reputation,"" RT Jones analyst Juli Niemann said of Grant."
+1,MSRpar,1.5,3.5605582910367937,2.0605582910367937,"""It's going to happen,"" said Jim Santangelo, president of the Teamsters Joint Council 42 in El Monte.","""That really affects the companies, big time,"" said Jim Santangelo, president of the Teamsters Joint Council 42 in El Monte."
+2,MSRpar,5.0,3.115977792428219,-1.884022207571781,The company claims it's the largest single Apple VAR Xserve sale to date.,The company claimed it is the largest sale of Xserves by an Apple retailer.
+3,MSRpar,4.75,2.8970360134256437,-1.8529639865743563,"The computers were reportedly located in the U.S., Canada and South Korea.","The PCs are scattered across the United States, Canada and South Korea."
+4,MSRvid,4.0,0.7416468429052296,-3.2583531570947706,A woman puts cosmetics on her eyelid.,The woman is pencilling on eye shadow.
+5,MSRvid,4.8,1.7503993209079163,-3.0496006790920838,A kangroo is eating something.,A kangaroo is eating.
+6,MSRvid,3.8,0.9614119554569475,-2.8385880445430525,A woman is resting in a floating raft.,A woman relaxes in an inner tube.
+7,MSRvid,4.6,1.8456038228040024,-2.7543961771959973,A badger is burrowing a hole.,A badger is digging the earth.
+8,SMTeuroparl,4.75,2.576173624454791,-2.173826375545209,The vote will take place today at 5.30 p.m.,Vote will take place at 17 h 30.
+9,SMTeuroparl,4.75,2.637837443828114,-2.112162556171886,The vote will take place today at 5.30 p.m.,The vote will take place on 17: 30.
+10,SMTeuroparl,5.0,3.4250643976163824,-1.5749356023836176,The leaders have now been given a new chance and let us hope they seize it.,Leaders now have another chance to let them and therefore take.
+11,SMTeuroparl,5.0,3.44812164029394,-1.55187835970606,The European Union has got to do something and do it quickly.,It is necessary that the European Union gets involved and that it makes it fast.
+12,OnWN,4.75,0.6416134007485137,-4.108386599251486,"Bring back to life, return from the dead",cause to become alive again.
+13,OnWN,4.5,0.4144818389005652,-4.085518161099435,a concern or affair,some situation or event that is thought about.
+14,OnWN,4.75,0.7538932680202229,-3.996106731979777,restrict or confine,place limits on (extent or access).
+15,OnWN,4.25,0.5614495759442677,-3.688550424055732,The act of having and controlling property.,the state or fact of being an owner.
+16,SMTnews,0.25,2.979254919551831,2.729254919551831,"Gays and other ""modern"" practices are rejected as self-indulgent.","The catch and other practices, because.  "
+17,SMTnews,0.25,2.8817598276332843,2.6317598276332843,Being a Muslim and being an Islamist are not the same thing.,It is necessary to are two different things.  
+18,SMTnews,0.5,2.855184729912698,2.355184729912698,"They are ignorant, poor, and sick.",They are for the moment.  
+19,SMTnews,3.75,1.9003995491423056,-1.8496004508576944,But US stock prices fell only 5.2% between May 9 and May 24.,"However, the American courses did not show that a fall of 5,2% between the 9 and on May 24."
