@@ -1,0 +1,27 @@
+# .github/workflows/ci.yml
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          pip install -e ".[dev]"
+          python -m spacy download en_core_web_sm
+          python -c "import nltk; [nltk.download(p) for p in ('wordnet','omw-1.4','stopwords','punkt_tab','averaged_perceptron_tagger_eng','maxent_ne_chunker_tab','words')]"
+
+      - name: Run tests
+        run: pytest -q

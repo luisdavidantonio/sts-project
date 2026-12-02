@@ -1,0 +1,113 @@
+# IHLT Mandatory Project — Semantic Textual Similarity (SemEval-2012 Task 6)
+
+**Authors**: Soham Chakraborty & Luis David Landicho Antonio  
+**Program**: Master on Artificial Intelligence (MAI) — Universitat Politècnica de Catalunya (UPC FIB)
+
+## Overview
+
+This repository implements, evaluates, and analyzes approaches for **Semantic Textual Similarity (STS)** on the **SemEval-2012 Task 6** benchmark across lexical, syntactic, and optional knowledge-based/semantic dimensions.
+
+### Strict Task Constraints
+- **No pretrained word or sentence embeddings** (no BERT, SBERT, Word2Vec, GloVe, FastText, or spaCy `.vector`/`.similarity`).
+- **No other source data** (all IDF / TF-IDF / IC / LSA statistics are fitted strictly on the 2,234 training pairs).
+  NLTK's `wordnet_ic` (Brown/SemCor counts) is deliberately **not** used: Lin and Resnik use an information-content
+  table estimated from training-set lemma counts. No treebank is used, so there is no PCFG/CKY grammar; parses come
+  from spaCy's dependency parser. WordNet is used as a lexical knowledge base.
+- **Out of scope by design**: coreference (single-sentence pairs), PCFG/CKY parsing (needs a treebank),
+  UKB/TextServer WSD (online service, not reproducible).
+- **No test-label leakage** during preprocessing, feature weighting, or hyperparameter selection.
+
+### Benchmarks & Evaluation Targets
+- **Primary Evaluation Metric**: Overall concatenated Pearson correlation (`ALL`), alongside `ALLnorm` and `Mean`.
+- **Official Baseline (`task6-tokencos`)**: `0.3110` (`ALL`) — score `0` threshold.
+- **10th Official Participant (`SRIUBC-SYSTEM2`)**: `0.7562` (`ALL`) — score `10` threshold.
+
+### Final Racó Deliverables
+- `submissions/sts-SohamChakraborty-LuisDavidLandichoAntonio.ipynb`
+- `submissions/sts-SohamChakraborty-LuisDavidLandichoAntonio.pdf`
+
+## Setup (with `uv`)
+
+```bash
+# 1. Create a Python 3.12 virtual environment and install dependencies
+uv venv --python 3.12 .venv
+uv pip install -e ".[dev]"
+
+# 2. Download spaCy English pipeline and NLTK resources
+.venv/bin/python -m spacy download en_core_web_sm
+.venv/bin/python -c "import nltk; [nltk.download(p) for p in ('wordnet', 'omw-1.4', 'stopwords', 'punkt_tab', 'averaged_perceptron_tagger_eng', 'maxent_ne_chunker_tab', 'words')]"
+```
+
+### Data Path Configuration
+By default, `src/config.py` reads datasets from `data/resources` (symlinked locally to `/Users/daveantonio/Downloads/HLT Project Resources`). To run on another machine, set the `STS_DATA_DIR` environment variable:
+
+```bash
+export STS_DATA_DIR="/path/to/HLT Project Resources"
+```
+
+## Results (test, official SemEval-2012 metrics)
+
+Final system selected **on train CV only**: stacked ensemble (Ridge + RBF-SVR + gradient-boosted trees) with the
+domain-specialised protocol.
+
+| System | ALL | ALLnorm | Mean | Rank (ALL) of 90 |
+|---|---|---|---|---|
+| Official baseline (`tokencos`) | 0.3110 | 0.6732 | 0.4356 | 88 |
+| 10th official run (SRIUBC-SYSTEM2) | 0.7562 | 0.8111 | 0.5858 | 11 |
+| Best official run (UKP-run2) | 0.8239 | 0.8579 | 0.6773 | 2 |
+| Ours, unified stack | 0.8234 | 0.8790 | 0.7211 | – |
+| **Ours, specialised stack (final)** | **0.8515** | **0.8809** | **0.7241** | **1** |
+
+Per dataset (final): MSRpar 0.736 · MSRvid 0.892 · SMTeuroparl 0.485 · OnWN 0.742 · SMTnews 0.627.
+Paired bootstrap on ALL vs UKP-run2: Δ = +0.028, p < 0.001.
+
+Best test ALL per strategy (full feature set): S1 plain measure 0.700 · S2 NNLS-weighted average 0.755 ·
+S4 ML on representations 0.818 · **S3 ML on similarity measures 0.852**.
+Full tables are in `results/`, and figures are in `slides/figures/`.
+
+## Reproducing everything
+
+```bash
+# Unit tests: scorer reproduces all 89 official runs of Table 1, feature sanity checks
+.venv/bin/python -m pytest -q
+
+# Build + execute the self-contained submission notebook in a fresh kernel and a fresh cache
+# (writes submissions/*.ipynb, slides/figures/*, slides/results.tex, slides/errors.tex, results/*)
+.venv/bin/python -m src.build_notebook
+
+# Compile the Beamer deck into submissions/*.pdf
+make -C slides
+```
+
+`python -m src.build_notebook --script` runs the same cells as a plain Python script (faster debugging, no Jupyter).
+The notebook embeds the source of every `src/` module, so the submitted `.ipynb` needs only the dataset folder.
+
+## Method summary
+
+| Stage | What we do |
+|---|---|
+| Preprocessing | TakeLab-style normalisation, spaCy `en_core_web_sm` (no vectors) tokens/lemmas/POS/deps/NER, cached once per unique sentence; IDF/IC on train only |
+| Lexical | word / Porter-stem / lemma / content / skip n-gram overlaps, char n-grams, train TF-IDF cosine, *wwc*, LCS / GST / Levenshtein / Jaro–Winkler, soft cardinality, chrF, BLEU, numbers |
+| Syntactic | A (syntax alone, delexicalised): POS n-grams, NLTK `RegexpParser` NP/VP/PP chunks, dependency-label statistics, tree shape · B (lexical anchors): dependency triples, predicate–argument roles, negation |
+| Semantic | WordNet path/WuP/LCh/Lin/Resnik (IC estimated on train), PWN, greedy alignment, synonyms/hypernyms/antonyms, Lesk vs max-synset, spaCy NER cross-checked with NLTK `ne_chunk`, train-only LSA |
+| Strategies (statement slide 8) | S1 plain measures · S2 unweighted average and NNLS-learned weighted average · S3 ML on the similarity-measure vector (Ridge, log-linear, RBF-SVR, HistGBR, OOF stacking) · S4 ML directly on \|v1−v2\| and v1⊙v2 of train-fitted TF-IDF views |
+| Calibration | unified vs domain-specialised (UKP/TakeLab protocol) vs automatic text-based router; clip to [0, 5], exact match → 5 |
+| Selection | 10-fold, per-domain 10-fold and leave-one-domain-out CV on train only; paired bootstrap on ALL for model comparisons |
+| Ablations | dimensions × strategies 1–4 × protocol; words vs Porter stems vs WordNet lemmas |
+
+Gradient boosting uses scikit-learn's `HistGradientBoostingRegressor` rather than LightGBM. LightGBM's macOS wheel
+needs the system OpenMP runtime (`brew install libomp`), which would make the notebook less portable.
+
+## Repository Layout
+
+```text
+sts-project/
+├── data/resources       # Symlink to read-only SemEval-2012 Task 6 resources
+├── src/                 # data, evaluation, preprocessing, features_*, models, analysis, build_notebook
+├── tests/               # Table 1 reproduction and feature unit tests
+├── notebooks/           # Exploratory notebooks (optional)
+├── slides/              # LaTeX Beamer presentation source & generated figures
+├── cache/               # Cached linguistic parses & feature matrices (gitignored)
+├── results/             # Saved CV/test tables and predictions
+└── submissions/         # Final self-contained .ipynb and compiled .pdf deliverables
+```
