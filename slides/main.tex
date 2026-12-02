@@ -1,0 +1,314 @@
+\documentclass[aspectratio=169,10pt]{beamer}
+
+\usetheme{default}
+\setbeamertemplate{navigation symbols}{}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{booktabs}
+\usepackage{amsmath}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta}
+\graphicspath{{figures/}}
+
+\definecolor{ink}{HTML}{0B0B0B}
+\definecolor{ink2}{HTML}{52514E}
+\definecolor{accent}{HTML}{2A78D6}
+\definecolor{accent2}{HTML}{EB6834}
+\definecolor{soft}{HTML}{EEF3FA}
+\setbeamercolor{frametitle}{fg=ink}
+\setbeamercolor{title}{fg=ink}
+\setbeamercolor{normal text}{fg=ink}
+\setbeamercolor{structure}{fg=accent}
+\setbeamercolor{itemize item}{fg=accent}
+\setbeamercolor{footline}{fg=ink2}
+\setbeamerfont{frametitle}{series=\bfseries,size=\Large}
+\setbeamertemplate{itemize items}[circle]
+\setbeamertemplate{footline}{\hfill\scriptsize\color{ink2}Chakraborty \& Landicho Antonio · STS SemEval-2012 \quad \insertframenumber\,/\,\inserttotalframenumber\hspace*{1em}\vspace*{0.6em}}
+
+\input{results.tex}
+\newcommand{\hl}[1]{\textcolor{accent}{\textbf{#1}}}
+\newcommand{\num}[1]{\textbf{#1}}
+
+\title{Semantic Textual Similarity without Embeddings}
+\subtitle{SemEval-2012 Task 6 · IHLT mandatory project}
+\author{Soham Chakraborty \and Luis David Landicho Antonio}
+\institute{Master in Artificial Intelligence · UPC -- FIB}
+\date{}
+
+\begin{document}
+
+\begin{frame}
+  \titlepage
+  \vspace{-1em}
+  \begin{center}
+    \small\color{ink2}
+    Final system \hl{\finalName}: ALL = \hl{\finalALL} \quad (baseline .3110 · 10th official run .7562 · best 2012 run .8239)
+  \end{center}
+\end{frame}
+
+\begin{frame}{Task, metrics and rules}
+  \begin{columns}[T]
+    \begin{column}{0.52\textwidth}
+      \begin{itemize}
+        \item Predict similarity $y\in[0,5]$ for a sentence pair.
+        \item Train: \num{2,234} pairs (MSRpar, MSRvid, SMTeuroparl).\\
+              Test: \num{3,108} pairs, the same 3 domains plus \hl{surprise} OnWN and SMTnews.
+        \item \textbf{ALL}: Pearson over all test pairs pooled (primary).\\
+              \textbf{ALLnorm}: per-dataset least-squares rescaling first.\\
+              \textbf{Mean}: size-weighted mean of per-dataset $r$.
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.44\textwidth}
+      \begin{block}{Constraints we enforce}
+        \begin{itemize}\small
+          \item No pretrained word/sentence embeddings\\(spaCy \texttt{en\_core\_web\_sm}: 0 vectors).
+          \item No external corpora: IDF, IC, TF-IDF, LSA and even \textbf{WordNet IC} are fitted on train only.
+          \item Selection by train CV; test gold used only for final scoring and analysis.
+        \end{itemize}
+      \end{block}
+      \small Evaluator re-scores all \num{89} official runs = Table 1 ($|\Delta|<10^{-4}$).
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Data: domains have different score scales}
+  \centering
+  \includegraphics[width=0.92\textwidth]{eda_scores}\\[0.2em]
+  \begin{minipage}{0.92\textwidth}\small
+    SMT sets are skewed towards 4--5, MSRvid spans the whole range, and SMTeuroparl sentences are less than half as long at
+    test time. A single global model is pulled towards the global mean, which costs \textbf{ALL}.
+  \end{minipage}
+\end{frame}
+
+\begin{frame}{Pipeline}
+  \centering
+  \begin{tikzpicture}[node distance=0.55cm and 0.55cm, every node/.style={font=\small},
+      box/.style={draw=accent, fill=soft, rounded corners=3pt, align=center, minimum height=1.05cm, text width=2.45cm},
+      arr/.style={-{Stealth[length=2mm]}, color=ink2, thick}]
+    \node[box] (pre) {Normalise\\spaCy parse (cached)\\train-only IDF/IC};
+    \node[box, right=of pre, yshift=1.35cm] (lex) {\textbf{Lexical}\\101 features};
+    \node[box, right=of pre] (syn) {\textbf{Syntactic}\\30 delex.\ + 24 dep.};
+    \node[box, right=of pre, yshift=-1.35cm] (sem) {\textbf{Semantic}\\WordNet, WSD, NER};
+    \node[box, right=of syn] (agg) {S1 plain · S2 avg/NNLS\\S3 ML on measures\\S4 ML on $|v_1{-}v_2|, v_1{\odot}v_2$};
+    \node[box, right=of agg] (cal) {Domain protocol\\unified / specialised\\/ auto router};
+    \node[box, right=of cal, text width=1.6cm] (out) {clip $[0,5]$\\exact $\to 5$};
+    \draw[arr] (pre) -- (lex.west); \draw[arr] (pre) -- (syn); \draw[arr] (pre) -- (sem.west);
+    \draw[arr] (lex.east) -- (agg); \draw[arr] (syn) -- (agg); \draw[arr] (sem.east) -- (agg);
+    \draw[arr] (agg) -- (cal); \draw[arr] (cal) -- (out);
+  \end{tikzpicture}
+  \vspace{0.8em}
+
+  \small 10-fold CV, per-domain 10-fold CV and leave-one-domain-out CV on \emph{train} decide model and protocol.
+\end{frame}
+
+\begin{frame}{Features by dimension}
+  \small
+  \begin{columns}[T]
+    \begin{column}{0.33\textwidth}
+      \textbf{\color{accent}Lexical}
+      \begin{itemize}\footnotesize
+        \item words / \textbf{Porter stems} / lemmas (T03): 1--4-grams, skip-bigrams: Jaccard, Dice, overlap, containment
+        \item char 2--5-grams, TF-IDF cosine (train)
+        \item TakeLab \emph{wwc}, soft cardinality
+        \item LCS, greedy string tiling, Levenshtein, Jaro--Winkler
+        \item chrF, smoothed BLEU, numbers, names, tickers
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.33\textwidth}
+      \textbf{\color{accent}Syntactic}
+      \begin{itemize}\footnotesize
+        \item \textbf{A, syntax alone} (no words): POS n-grams (T04), \textbf{RegexpParser} NP/VP/PP chunks (T07), dep-label distributions, $(dep, h_{pos}, c_{pos})$, depth, root POS
+        \item \textbf{B, lexical anchors}: $(dep, h, c)$ triples, IDF-weighted relation coverage (T09)
+        \item predicate--subject--object, negation mismatch
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.33\textwidth}
+      \textbf{\color{accent}Semantic (optional)}
+      \begin{itemize}\footnotesize
+        \item Mihalcea IDF-weighted max-sim with path, WuP, LCh, Lin, Resnik (\textbf{IC from train})
+        \item TakeLab PWN, greedy lemma alignment
+        \item synonym / hypernym coverage, antonym conflicts, \textbf{Lesk} WSD (T06)
+        \item spaCy NER + NLTK \texttt{ne\_chunk} cross-check (T07)
+        \item LSA on train TF-IDF (ablation)
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Four similarity strategies (statement slide 8)}
+  \begin{columns}[c]
+    \begin{column}{0.47\textwidth}
+      \footnotesize
+      \begin{tabular}{@{}p{5.3cm}r@{}}
+        \toprule
+        Strategy (full feature set) & test ALL \\
+        \midrule
+        S1 best plain measure & \plainBest \\
+        S2a unweighted average (top-10) & \avgUnw \\
+        S2b NNLS weights (\nnlsK{} of \nFeat{} kept) & \avgW \\
+        S3 ML on measures (stack, per domain) & \hl{\finalALL} \\
+        S4 ML on representations (SVR, per domain) & \sfourALL \\
+        \bottomrule
+      \end{tabular}
+      \vspace{0.6em}
+
+      \footnotesize S4 sees $|v_1-v_2|$ and $v_1\odot v_2$ of train-fitted TF-IDF views (\sfourDims{} sparse dims):
+      2k pairs are too few to learn which coordinates matter. Hand-crafted measures are a strong inductive bias.
+      S3 vs S4: paired bootstrap $p=\bootSfourP$.
+    \end{column}
+    \begin{column}{0.52\textwidth}
+      \includegraphics[width=\textwidth]{nnls_weights}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Model and protocol selection on train only}
+  \begin{columns}[c]
+    \begin{column}{0.48\textwidth}
+      \small
+      \begin{tabular}{lr}
+        \toprule
+        Protocol (final model, train CV) & ALL \\
+        \midrule
+        Unified, 10-fold & \cvUni \\
+        Per-domain, 10-fold & \hl{\cvSpec} \\
+        Leave-one-domain-out & \cvLodo \\
+        \bottomrule
+      \end{tabular}
+      \vspace{0.8em}
+
+      \begin{itemize}\small
+        \item Selected: \hl{\finalName}.
+        \item LODO collapses: features transfer, the \emph{score scale} does not.
+        \item Specialised vs unified on test: paired bootstrap $p=\bootUniP$.
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.5\textwidth}
+      \includegraphics[width=\textwidth]{cv_vs_test}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Ablation: dimension $\times$ strategy $\times$ protocol (test ALL)}
+  \centering
+  \includegraphics[width=\textwidth]{ablation_all}\\[0.3em]
+  \begin{minipage}{0.97\textwidth}\small
+    Syntax alone (delexicalised) is weak; lexical anchors recover most of it. Lexical features carry the signal and
+    WordNet/NER add the next gain; train-only LSA slightly hurts. S3 $>$ S4 $>$ S2 $>$ S1, and
+    \textbf{specialisation helps every learner and feature set}. $\star$ best, $\approx$ not significantly worse (paired bootstrap).
+  \end{minipage}
+\end{frame}
+
+\begin{frame}{Course-linked comparisons}
+  \begin{columns}[T]
+    \begin{column}{0.34\textwidth}
+      \textbf{\color{accent}Words vs stems vs lemmas (T03)}\\[0.3em]
+      \small
+      \begin{tabular}{@{}lcc@{}}
+        \toprule & S1 & S3 spec. \\ \midrule
+        words & \viewWordPlain & \viewWordSpec \\
+        Porter stems & \viewStemPlain & \viewStemSpec \\
+        WN lemmas & \viewLemmaPlain & \viewLemmaSpec \\ \bottomrule
+      \end{tabular}
+    \end{column}
+    \begin{column}{0.3\textwidth}
+      \textbf{\color{accent}WSD (T06)}\\[0.3em]
+      \small Plain measure, test ALL:\\
+      max-synset WordNet sim \maxsynALL\\
+      Lesk-sense sim \leskALL\\[0.3em]
+      \footnotesize Lesk on one sentence of context often picks a wrong sense.
+    \end{column}
+    \begin{column}{0.33\textwidth}
+      \textbf{\color{accent}NER: spaCy vs NLTK (T07)}\\[0.3em]
+      \small Test sentences where\\
+      both find entities: \nerBoth\\
+      only spaCy: \nerOnlySpacy\\
+      only NLTK: \nerOnlyNltk\\
+      entity sets agree ($J\ge.5$): \nerAgree
+    \end{column}
+  \end{columns}
+  \vspace{1em}
+  \footnotesize\color{ink2}
+  \textbf{Out of scope by design:} coreference (T10; single sentences) · PCFG/CKY (T08/T09; needs an external treebank) ·
+  UKB/TextServer WSD (online, not reproducible) · NLTK \texttt{wordnet\_ic} (Brown/SemCor = external data; IC estimated on train instead).
+\end{frame}
+
+\begin{frame}{Domain calibration explains ALL vs Mean}
+  \centering
+  \includegraphics[width=0.86\textwidth]{calibration}\\[0.1em]
+  \small
+  \begin{tabular}{lccc}
+    \toprule & ALL & ALLnorm & Mean \\ \midrule
+    Unified & \uniALL & \uniALLnorm & \uniMean \\
+    Specialised (final) & \hl{\finalALL} & \finalALLnorm & \finalMean \\
+    Automatic router (hard) & \hardALL & \hardALLnorm & \hardMean \\ \bottomrule
+  \end{tabular}
+\end{frame}
+
+
+\begin{frame}{Against the 89 official SemEval-2012 runs}
+  \centering
+  \includegraphics[width=\textwidth]{leaderboard}\\[0.2em]
+  \small Final ALL \hl{\finalALL} (95\% CI [\finalCIlow, \finalCIhigh]) $\Rightarrow$ rank \hl{\finalRank} of \nRuns{} on ALL;
+  vs UKP-run2 $\Delta$ALL $=+\bootUKPd$, paired bootstrap $p=\bootUKPp$.
+\end{frame}
+
+\begin{frame}{Which features matter where}
+  \begin{columns}[c]
+    \begin{column}{0.6\textwidth}
+      \includegraphics[width=\textwidth]{importance}
+    \end{column}
+    \begin{column}{0.38\textwidth}
+      \small
+      \begin{itemize}
+        \item Joint permutation of each group in the final per-domain models.
+        \item Lexical features dominate MSRpar, SMT and OnWN.
+        \item \hl{MSRvid relies on WordNet}: captions say the same thing with different words.
+        \item Syntax helps mostly on disfluent MT (SMTnews, SMTeuroparl); NER adds little.
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\input{errors.tex}
+
+\begin{frame}{Error causes in the 50 worst pairs per test set}
+  \centering
+  \includegraphics[width=0.8\textwidth]{error_causes}\\[0.2em]
+  \begin{minipage}{0.9\textwidth}\small
+    Heuristic tags from features (a pair can carry several; ``other'' = no rule fires, mostly plain regression to the
+    mean). Most frequent: same meaning with low overlap (OnWN glosses, SMTeuroparl), high overlap with different
+    content (MSRpar, SMTnews) and over-rated disfluent MT. Number mismatches concentrate in MSRpar and SMTeuroparl.
+  \end{minipage}
+\end{frame}
+
+\begin{frame}{Our design vs the 2012 participants}
+  \footnotesize
+  \begin{tabular}{@{}p{2.3cm}p{5.6cm}p{5.4cm}@{}}
+    \toprule
+    System & Shared with ours & Not usable under our rules \\ \midrule
+    \textbf{UKP} (.8239) & char/word n-grams, LCS/GST, WordNet aggregation, log-linear, one model per dataset & ESA (Wikipedia/Wiktionary), lexical substitution, SMT back-translation \\
+    \textbf{TakeLab} (.8138) & n-gram overlap, PWN, \emph{wwc}, dependency overlap, numbers, SVR per dataset & LSA on NYT + Wikipedia \\
+    \textbf{Soft card.} (.7331) & soft cardinality, stems & nothing: surface only \\
+    \textbf{SRIUBC-2} (.7562) & BLEU, skip-bigrams, POS n-grams, SVR & distributional resources \\ \bottomrule
+  \end{tabular}
+  \vspace{0.8em}
+
+  \small Our gain comes from combining these families with train-only WordNet IC, stacking, and protocol selection by CV.
+\end{frame}
+
+\begin{frame}{Conclusions}
+  \begin{itemize}
+    \item \hl{S3} (ML on similarity measures) beats S4 (ML on representations), S2 and S1: with 2k pairs, hand-crafted measures are the right inductive bias.
+    \item Without embeddings, a strong \hl{lexical} layer (soft cardinality, \emph{wwc}, char n-grams, train TF-IDF) is the backbone of STS.
+    \item \hl{Syntax} pays off in its lexicalised form (small, consistent gain); \hl{WordNet} is the most valuable addition, decisive on MSRvid. Train-only LSA does not help.
+    \item \hl{Domain calibration} is decisive for ALL (unified \uniALL{} $\to$ specialised \finalALL, Mean almost unchanged), and train CV already shows it (per-domain vs LODO). Automatic routing is fragile under length shift.
+    \item Final system chosen on train only: ALL \finalALL, ALLnorm \finalALLnorm, Mean \finalMean. Well above the baseline (.3110) and the 10th run (.7562).
+    \item \textbf{Open problems:} unseen domains (OnWN, SMTnews), paraphrases without lexical overlap, gold noise in SMT data.
+  \end{itemize}
+\end{frame}
+
+\end{document}
