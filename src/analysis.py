@@ -605,6 +605,19 @@ def error_by_bucket(test_df: pd.DataFrame, run: Any) -> pd.DataFrame:
     return pd.DataFrame(rows).pivot(index="bucket", columns="dataset", values="mean_error")
 
 
+def official_comparison(scored: pd.DataFrame, ours: Mapping[str, Mapping[str, float]]) -> pd.DataFrame:
+    """Rank each of our systems among the official runs on ALL, ALLnorm, Mean and every test dataset."""
+    rows: list[dict[str, Any]] = []
+    for metric in ("ALL", "ALLnorm", "Mean", *TEST_DATASETS):
+        best = scored.loc[scored[metric].idxmax()]
+        row: dict[str, Any] = {"metric": SHORT_NAMES.get(metric, metric), "best official": best[metric], "best run": best.run}
+        for name, scores in ours.items():
+            row[name] = scores[metric]
+            row[f"{name} rank"] = int((scored[metric] > scores[metric]).sum()) + 1
+        rows.append(row)
+    return pd.DataFrame(rows).set_index("metric")
+
+
 # --------------------------------------------------------------------------- exports
 
 
@@ -670,10 +683,3 @@ def save_results(name: str, obj: Any) -> Path | None:
         out_path = RESULTS_DIR / f"{name}.json"
         out_path.write_text(json.dumps(obj, indent=2, default=float))
     return out_path
-
-
-def generate_all_analyses(execute: bool = True) -> Path:
-    """Rebuild and optionally execute the self-contained submission notebook."""
-    from src.build_notebook import build_submission_notebook
-
-    return build_submission_notebook(execute=execute)
