@@ -39,10 +39,10 @@ uv pip install -e ".[dev]"
 ```
 
 ### Data Path Configuration
-By default, `src/config.py` reads datasets from `data/resources` (symlinked locally to `/Users/daveantonio/Downloads/HLT Project Resources`). To run on another machine, set the `STS_DATA_DIR` environment variable:
+By default, `src/config.py` reads datasets from `data/resources`, a local (gitignored) symlink to `../../sts-semeval-2012-resources`, the SemEval-2012 Task 6 resources folder next to this project. To run on another machine, set the `STS_DATA_DIR` environment variable:
 
 ```bash
-export STS_DATA_DIR="/path/to/HLT Project Resources"
+export STS_DATA_DIR="/path/to/sts-semeval-2012-resources"
 ```
 
 ## Results (test, official SemEval-2012 metrics)
