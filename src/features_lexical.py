@@ -25,13 +25,13 @@ _PORTER = PorterStemmer()
 _SMOOTH = SmoothingFunction().method1
 _NUM_RE = re.compile(r"[\d.,$%]+")
 _TICKER_RE = re.compile(r"[A-Z]{2,5}")
-_SET_SIM_NAMES: tuple[str, ...] = ("jac", "dice", "ovl", "cmin", "cmax")
+_SET_SIM_NAMES: tuple[str, ...] = ("jac", "dice", "ovl", "cmin")
 
 
-def set_sims(left: set[Hashable], right: set[Hashable]) -> tuple[float, float, float, float, float]:
-    """Return Jaccard, Dice, overlap coefficient, min containment, and max containment."""
+def set_sims(left: set[Hashable], right: set[Hashable]) -> tuple[float, float, float, float]:
+    """Return Jaccard, Dice, overlap coefficient (= max containment), and min containment."""
     if not left or not right:
-        return (0.0, 0.0, 0.0, 0.0, 0.0)
+        return (0.0, 0.0, 0.0, 0.0)
     inter = len(left & right)
     cov_left, cov_right = inter / len(left), inter / len(right)
     return (
@@ -39,7 +39,6 @@ def set_sims(left: set[Hashable], right: set[Hashable]) -> tuple[float, float, f
         2.0 * inter / (len(left) + len(right)),
         inter / min(len(left), len(right)),
         min(cov_left, cov_right),
-        max(cov_left, cov_right),
     )
 
 
@@ -49,7 +48,7 @@ def add_set_sims(
     left: set[Hashable],
     right: set[Hashable],
 ) -> None:
-    """Populate feats with all five set-similarity scores under prefix."""
+    """Populate feats with all four set-similarity scores under prefix."""
     for name, val in zip(_SET_SIM_NAMES, set_sims(left, right)):
         feats[f"{prefix}_{name}"] = val
 

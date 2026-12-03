@@ -12,6 +12,8 @@ from src.analysis import group_permutation_importance, ner_agreement, plot_error
 from src.build_notebook import MODULE_ORDER, module_source
 from src.features_lexical import (
     chrf,
+    extract_lexical_features,
+    fit_lexical_resources,
     greedy_string_tiling,
     longest_common_substring,
     merge_compounds,
@@ -20,8 +22,8 @@ from src.features_lexical import (
 )
 from src.features_semantic import extract_semantic_features, fit_semantic_resources
 from src.features_syntactic import extract_syntactic_features
-from src.models import _exact_mask, postprocess
-from src.preprocessing import ParsedSentence, fit_train_idf, normalize_text
+from src.models import _exact_mask, _within_domain_train_r, postprocess
+from src.preprocessing import ParsedSentence, corpus_stats_from_parses, fit_train_idf, normalize_text
 
 
 def _dummy_parse(word: str = "dog", pos: str = "NOUN") -> ParsedSentence:
@@ -49,10 +51,10 @@ def test_normalize_text():
 
 
 def test_set_sims():
-    assert set_sims({1, 2}, {1, 2}) == (1.0, 1.0, 1.0, 1.0, 1.0)
-    jac, dice, ovl, cmin, cmax = set_sims({1, 2, 3, 4}, {1, 2})
-    assert (jac, dice, ovl, cmin, cmax) == pytest.approx((0.5, 2 / 3, 1.0, 0.5, 1.0))
-    assert set_sims(set(), {1}) == (0.0,) * 5
+    assert set_sims({1, 2}, {1, 2}) == (1.0, 1.0, 1.0, 1.0)
+    jac, dice, ovl, cmin = set_sims({1, 2, 3, 4}, {1, 2})
+    assert (jac, dice, ovl, cmin) == pytest.approx((0.5, 2 / 3, 1.0, 0.5))
+    assert set_sims(set(), {1}) == (0.0,) * 4
 
 
 def test_string_measures():
@@ -93,10 +95,71 @@ def test_semantic_resources_preserves_ic():
     assert df["sem_mihalcea_lin"].iloc[0] > 0.0
 
 
+def test_antonym_conflicts_symmetry():
+    s1 = ParsedSentence(
+        "good good man",
+        "good good man",
+        ["good", "good", "man"],
+        ["good", "good", "man"],
+        ["good", "good", "man"],
+        ["ADJ", "ADJ", "NOUN"],
+        ["JJ", "JJ", "NN"],
+        ["amod", "amod", "ROOT"],
+        [2, 2, 2],
+        [False, False, False],
+        [False, False, False],
+        [False, False, False],
+    )
+    s2 = ParsedSentence(
+        "bad man",
+        "bad man",
+        ["bad", "man"],
+        ["bad", "man"],
+        ["bad", "man"],
+        ["ADJ", "NOUN"],
+        ["JJ", "NN"],
+        ["amod", "ROOT"],
+        [1, 1],
+        [False, False],
+        [False, False],
+        [False, False],
+    )
+    stats = fit_train_idf([["good", "man"], ["bad", "man"]])
+    res = fit_semantic_resources([s1, s2], stats, n_components=2)
+    df_ab = extract_semantic_features([(s1, s2)], res)
+    df_ba = extract_semantic_features([(s2, s1)], res)
+    assert df_ab["sem_antonym_conflicts"].iloc[0] == df_ba["sem_antonym_conflicts"].iloc[0] == 1.0
+
+
+def test_no_cmax_duplicate_columns():
+    p1 = _dummy_parse("dog")
+    p2 = _dummy_parse("cat")
+    stats = corpus_stats_from_parses([p1, p2])
+    lex_df = extract_lexical_features([(p1, p2)], fit_lexical_resources([p1, p2], stats))
+    syn_df = extract_syntactic_features([(p1, p2)], stats["lemma"])
+    all_cols = list(lex_df.columns) + list(syn_df.columns)
+    assert not any(col.endswith("_cmax") for col in all_cols)
+    assert len(all_cols) == len(set(all_cols))
+
+
+def test_within_domain_train_r_avoids_simpson_paradox():
+    # Positive within every domain, yet negative when pooled across domains.
+    df = pd.DataFrame(
+        {
+            "dataset": ["MSRpar"] * 3 + ["MSRvid"] * 3 + ["SMTeuroparl"] * 3,
+            "feat": [0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.1, 0.2, 0.3],
+            "score": [2.8, 3.0, 3.2, 1.0, 1.5, 2.0, 4.2, 4.4, 4.6],
+        }
+    )
+    assert np.corrcoef(df["feat"], df["score"])[0, 1] < 0.0
+    assert _within_domain_train_r(df, "feat") > 0.99
+
+
 def test_analysis_edge_cases_and_exact_mask():
     empty_df = pd.DataFrame(columns=["dataset", "score", "lex_exact_match"])
     assert group_permutation_importance({}, empty_df, [], {}).empty
-    assert ner_agreement({}, [], lambda _: frozenset())["sentences"] == 0
+    empty_ner = ner_agreement({}, [], lambda _: frozenset())
+    assert empty_ner["sentences"] == 0 and empty_ner["agree | both find"] == 0.0
 
     counts = pd.DataFrame({"OnWN": [3, 1], "MSRpar": [2, 0]}, index=["cause_a", "cause_b"])
     fig = plot_error_causes(counts, 10)

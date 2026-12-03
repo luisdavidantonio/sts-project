@@ -1,9 +1,9 @@
 cause,MSRpar,MSRvid,SMTeuroparl,OnWN,SMTnews
-other,18,32,18,0,14
-same meaning / low overlap,2,6,11,33,3
+other,19,33,17,0,13
+same meaning / low overlap,2,5,9,34,2
 OnWN gloss style,0,0,0,50,0
-high overlap / different content,15,8,6,0,17
-MT disfluency (over-rated MT),0,0,14,0,28
-number mismatch,16,0,10,0,1
-negation mismatch,10,0,1,1,10
-antonym conflict,1,5,1,1,1
+high overlap / different content,14,8,8,0,20
+MT disfluency (over-rated MT),0,0,15,0,31
+number mismatch,16,0,12,0,1
+negation mismatch,9,0,1,1,10
+antonym conflict,1,6,1,1,1

@@ -55,14 +55,14 @@ domain-specialised protocol.
 | Official baseline (`tokencos`) | 0.3110 | 0.6732 | 0.4356 | 88 |
 | 10th official run (SRIUBC-SYSTEM2) | 0.7562 | 0.8111 | 0.5858 | 11 |
 | Best official run (UKP-run2) | 0.8239 | 0.8579 | 0.6773 | 2 |
-| Ours, unified stack | 0.8234 | 0.8790 | 0.7211 | – |
-| **Ours, specialised stack (final)** | **0.8515** | **0.8809** | **0.7241** | **1** |
+| Ours, unified stack | 0.8245 | 0.8804 | 0.7247 | – |
+| **Ours, specialised stack (final)** | **0.8513** | **0.8813** | **0.7231** | **1** |
 
-Per dataset (final): MSRpar 0.736 · MSRvid 0.892 · SMTeuroparl 0.485 · OnWN 0.742 · SMTnews 0.627.
-Paired bootstrap on ALL vs UKP-run2: Δ = +0.028, p < 0.001.
+Per dataset (final): MSRpar 0.735 · MSRvid 0.894 · SMTeuroparl 0.478 · OnWN 0.745 · SMTnews 0.620.
+Paired bootstrap on ALL vs UKP-run2: Δ = +0.027, p < 0.001.
 
-Best test ALL per strategy (full feature set): S1 plain measure 0.700 · S2 NNLS-weighted average 0.755 ·
-S4 ML on representations 0.818 · **S3 ML on similarity measures 0.852**.
+Best test ALL per strategy (full feature set): S1 plain measure 0.621 · S2 NNLS-weighted average 0.722 ·
+S4 ML on representations 0.818 · **S3 ML on similarity measures 0.851** (0.852 SVR / 0.851 CV-selected stack).
 Full tables are in `results/`, and figures are in `slides/figures/`.
 
 ## Reproducing everything
@@ -93,7 +93,7 @@ The notebook embeds the source of every `src/` module, so the submitted `.ipynb`
 | Strategies (statement slide 8) | S1 plain measures · S2 unweighted average and NNLS-learned weighted average · S3 ML on the similarity-measure vector (Ridge, log-linear, RBF-SVR, HistGBR, OOF stacking) · S4 ML directly on \|v1−v2\| and v1⊙v2 of train-fitted TF-IDF views |
 | Calibration | unified vs domain-specialised (UKP/TakeLab protocol) vs automatic text-based router; clip to [0, 5], exact match → 5 |
 | Selection | 10-fold, per-domain 10-fold and leave-one-domain-out CV on train only; paired bootstrap on ALL for model comparisons |
-| Ablations | dimensions × strategies 1–4 × protocol; words vs Porter stems vs WordNet lemmas |
+| Ablations | dimensions × strategies 1–4 × protocol; words vs Porter stems vs spaCy lemmas |
 
 Gradient boosting uses scikit-learn's `HistGradientBoostingRegressor` rather than LightGBM. LightGBM's macOS wheel
 needs the system OpenMP runtime (`brew install libomp`), which would make the notebook less portable.
