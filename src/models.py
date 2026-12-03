@@ -70,7 +70,7 @@ STRATEGY_LABELS: dict[str, str] = {
 def build_feature_table(
     train: Mapping[str, STSDataset],
     test: Mapping[str, STSDataset],
-    cache_name: str | None = "features_v3.pkl",
+    cache_name: str | None = "features_v4.pkl",
     verbose: bool = True,
 ) -> pd.DataFrame:
     """Assemble metadata and train-only-fitted features for all train and test pairs."""
@@ -191,7 +191,7 @@ class StackedEnsemble(BaseEstimator, RegressorMixin):
         for tr_idx, va_idx in KFold(self.n_splits, shuffle=True, random_state=RANDOM_SEED).split(x_arr):
             for col_idx, name in enumerate(self.base):
                 est = (
-                    tune_svr(x_arr[tr_idx], y_arr[tr_idx], n_splits=3, n_jobs=1)
+                    tune_svr(x_arr[tr_idx], y_arr[tr_idx])
                     if (name == "svr" and self.tune)
                     else make_regressor(name).fit(x_arr[tr_idx], y_arr[tr_idx])
                 )
@@ -245,8 +245,7 @@ def _fit_predict(
     factory: Callable[[], BaseEstimator], x_tr: np.ndarray, y_tr: np.ndarray, x_va: np.ndarray
 ) -> np.ndarray:
     """Fit a fresh estimator on a training fold and predict on its validation fold."""
-    with threadpool_limits(limits=1):
-        return factory().fit(x_tr, y_tr).predict(x_va)
+    return factory().fit(x_tr, y_tr).predict(x_va)
 
 
 def _cv_splits(train_df: pd.DataFrame, scheme: str, n_splits: int) -> list[tuple[np.ndarray, np.ndarray]]:
@@ -314,9 +313,11 @@ def cross_validate(
             x_tr[:, lsa_idx], x_va[:, lsa_idx] = _fold_lsa_cosine(train_df, tr, va, parses)
         fold_inputs.append((x_tr, y[tr], x_va))
 
-    fold_preds = Parallel(n_jobs=n_jobs, prefer="threads")(
-        delayed(_fit_predict)(factory, x_tr, y_tr, x_va) for x_tr, y_tr, x_va in fold_inputs
-    )
+    # threadpool_limits is process-global, so set it once around the threaded workers rather than inside each.
+    with threadpool_limits(limits=1):
+        fold_preds = Parallel(n_jobs=n_jobs, prefer="threads")(
+            delayed(_fit_predict)(factory, x_tr, y_tr, x_va) for x_tr, y_tr, x_va in fold_inputs
+        )
     oof = np.zeros(len(y), dtype=float)
     for (_, va_idx), preds in zip(splits, fold_preds):
         oof[va_idx] = preds
@@ -455,7 +456,10 @@ def run_router(
 
 
 def _within_domain_train_r(train_df: pd.DataFrame, col: str) -> float:
-    """Compute size-weighted mean of per-domain train Pearson r to avoid Simpson's paradox."""
+    """Compute size-weighted mean of per-domain train Pearson r to avoid Simpson's paradox.
+
+    A domain where the feature is constant contributes r = 0 with its full weight.
+    """
     total_n = 0
     weighted_r = 0.0
     for dataset in TRAIN_DATASETS:
@@ -476,8 +480,14 @@ def constant_domain_mean_baseline(train_df: pd.DataFrame, test_df: pd.DataFrame)
     return _build_test_run("constant-domain-mean", test_df, pred)
 
 
+def _oriented_pooled_r(train_df: pd.DataFrame, col: str) -> float:
+    """Pooled train r after orienting by the within-domain sign; Simpson-inverted measures rank low."""
+    sign = 1.0 if _within_domain_train_r(train_df, col) >= 0.0 else -1.0
+    return sign * pearson_r(train_df.score, train_df[col])
+
+
 def plain_measures(train_df: pd.DataFrame, test_df: pd.DataFrame, cols: list[str]) -> pd.DataFrame:
-    """Score every single feature directly, oriented by within-domain train Pearson r."""
+    """Score every single feature directly, oriented by within-domain train r and ranked by oriented pooled r."""
     gold = _by_dataset(test_df, test_df.score.to_numpy())
     rows: list[dict[str, Any]] = []
     for col in cols:
@@ -496,7 +506,7 @@ def plain_measures(train_df: pd.DataFrame, test_df: pd.DataFrame, cols: list[str
             }
         )
     df = pd.DataFrame(rows)
-    order = df.train_within_r.abs().sort_values(ascending=False).index
+    order = (df.sign * df.train_r).sort_values(ascending=False).index
     return df.loc[order].reset_index(drop=True)
 
 
@@ -518,7 +528,7 @@ def average_measures(
 ) -> TestRun:
     """Combine measures via unweighted top-k average or NNLS-weighted average."""
     if not weighted:
-        ranked = pd.Series({col: _within_domain_train_r(train_df, col) for col in cols}).abs().sort_values(ascending=False)
+        ranked = pd.Series({col: _oriented_pooled_r(train_df, col) for col in cols}).sort_values(ascending=False)
         chosen = list(ranked.index[:top_k])
         _, scaled_test = _oriented_scaled(train_df, test_df, chosen)
         pred = 5.0 * scaled_test.mean(axis=1).to_numpy()
@@ -781,6 +791,37 @@ def ablation_study(
         for row in df.itertuples()
     ]
     return df, preds
+
+
+# Statement slide 5: lexical vs syntax alone vs their combination, then the optional components.
+ABLATION_STEPS: tuple[tuple[str, str], ...] = (
+    ("Pure syntax", "Lexical"),
+    ("Lexical", "Lex + Syn"),
+    ("Full syntax", "Lex + Syn"),
+    ("Lex + Syn", "Lex + Syn + Sem/NER"),
+    ("Lex + Syn + Sem/NER", "All (+ LSA)"),
+)
+
+
+def ablation_increments(
+    preds: Mapping[tuple[str, str], Mapping[str, np.ndarray]],
+    gold: Mapping[str, np.ndarray],
+    columns: Sequence[str],
+    steps: Sequence[tuple[str, str]] = ABLATION_STEPS,
+    n_boot: int = 2000,
+) -> pd.DataFrame:
+    """Paired bootstrap of ALL(to) - ALL(from) for each feature-set step within the same ablation column.
+
+    Syntax-only sets skip the exact-match post-processing rule, so steps from them also include that rule's effect.
+    """
+    rows: list[dict[str, Any]] = []
+    for column in columns:
+        for base, extended in steps:
+            if (base, column) not in preds or (extended, column) not in preds:
+                continue
+            test = paired_bootstrap_all(gold, preds[(extended, column)], preds[(base, column)], n_boot=n_boot)
+            rows.append({"column": column, "from": base, "to": extended, **test})
+    return pd.DataFrame(rows)
 
 
 def view_ablation(table: pd.DataFrame, parses: Mapping[str, ParsedSentence]) -> pd.DataFrame:

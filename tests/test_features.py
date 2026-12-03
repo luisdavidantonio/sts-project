@@ -1,4 +1,5 @@
-import ast
+import contextlib
+import threading
 
 import matplotlib
 import numpy as np
@@ -7,9 +8,8 @@ import pytest
 
 matplotlib.use("Agg")
 
-from src import features_semantic
+from src import features_semantic, models
 from src.analysis import group_permutation_importance, ner_agreement, plot_error_causes
-from src.build_notebook import MODULE_ORDER, module_source
 from src.features_lexical import (
     chrf,
     extract_lexical_features,
@@ -22,7 +22,7 @@ from src.features_lexical import (
 )
 from src.features_semantic import extract_semantic_features, fit_semantic_resources
 from src.features_syntactic import extract_syntactic_features
-from src.models import _exact_mask, _within_domain_train_r, postprocess
+from src.models import _exact_mask, _oriented_pooled_r, _within_domain_train_r, postprocess
 from src.preprocessing import ParsedSentence, corpus_stats_from_parses, fit_train_idf, normalize_text
 
 
@@ -155,6 +155,44 @@ def test_within_domain_train_r_avoids_simpson_paradox():
     assert _within_domain_train_r(df, "feat") > 0.99
 
 
+
+def test_oriented_pooled_r_ranks_simpson_inverted_measure_low():
+    df = pd.DataFrame(
+        {
+            "dataset": ["MSRpar"] * 3 + ["MSRvid"] * 3 + ["SMTeuroparl"] * 3,
+            "feat": [0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.1, 0.2, 0.3],
+            "score": [2.8, 3.0, 3.2, 1.0, 1.5, 2.0, 4.2, 4.4, 4.6],
+        }
+    )
+    assert _oriented_pooled_r(df, "feat") < 0.0
+
+
+def test_lesk_keeps_adjective_satellites():
+    senses = features_semantic._cached_lesk_senses(("a", "red", "car"), (("red", "a"),))
+    assert senses[0] is not None and senses[0].pos() == "s"
+
+
+def test_cross_validate_sets_thread_limits_once_outside_workers(monkeypatch):
+    # threadpool_limits is process-global; entering it from concurrent worker threads can restore stale limits.
+    entered_from: list[int] = []
+
+    @contextlib.contextmanager
+    def fake_limits(*_args, **_kwargs):
+        entered_from.append(threading.get_ident())
+        yield
+
+    monkeypatch.setattr(models, "threadpool_limits", fake_limits)
+    rng = np.random.default_rng(0)
+    df = pd.DataFrame(
+        {
+            "dataset": np.repeat(["MSRpar", "MSRvid", "SMTeuroparl"], 20),
+            "feat": rng.random(60),
+            "score": rng.random(60) * 5,
+        }
+    )
+    models.cross_validate(df, ["feat"], "ridge", "kfold", n_splits=5, n_jobs=4)
+    assert entered_from == [threading.get_ident()]
+
 def test_analysis_edge_cases_and_exact_mask():
     empty_df = pd.DataFrame(columns=["dataset", "score", "lex_exact_match"])
     assert group_permutation_importance({}, empty_df, [], {}).empty
@@ -170,11 +208,3 @@ def test_analysis_edge_cases_and_exact_mask():
     assert np.array_equal(postprocess(np.array([2.0, 2.0]), _exact_mask(df_mask, False)), np.array([2.0, 2.0]))
     assert np.array_equal(postprocess(np.array([2.0, 2.0]), _exact_mask(df_mask, True)), np.array([5.0, 2.0]))
 
-
-@pytest.mark.parametrize("name", MODULE_ORDER)
-def test_notebook_module_sources_are_standalone(name):
-    tree = ast.parse(module_source(name))
-    for node in ast.walk(tree):
-        if isinstance(node, ast.ImportFrom):
-            assert not (node.module or "").startswith("src")
-            assert node.module != "__future__"

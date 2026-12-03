@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 
 def _resolve_project_root() -> Path:
-    """Resolve the repository root whether run from a module or the standalone notebook."""
+    """Resolve the repository root from this file, or from STS_PROJECT_ROOT / the working directory."""
     if "__file__" in globals():
         return Path(__file__).resolve().parent.parent
     cwd = Path.cwd().resolve()

@@ -207,8 +207,14 @@ def _relation_overlap(
 
 @lru_cache(maxsize=None)
 def _cached_lesk_senses(context: tuple[str, ...], content: tuple[tuple[str, str], ...]) -> tuple[Any, ...]:
-    """Disambiguate each content word with simplified Lesk, aligned 1-to-1 with content (None if unresolved)."""
-    return tuple(lesk(context, lemma, pos) if _synsets(lemma, pos) else None for lemma, pos in content)
+    """Disambiguate each content word with simplified Lesk, aligned 1-to-1 with content (None if unresolved).
+
+    Candidates are the same top-MAX_SENSES synsets the max-synset measures use; passing them instead of `pos`
+    keeps adjective satellites ('s'), which `lesk(..., pos='a')` would drop.
+    """
+    return tuple(
+        lesk(context, lemma, synsets=list(cands)) if (cands := _synsets(lemma, pos)) else None for lemma, pos in content
+    )
 
 
 def _lesk_senses(sent: ParsedSentence, content: list[tuple[str, str]]) -> list[Any]:

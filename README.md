@@ -71,16 +71,21 @@ Full tables are in `results/`, and figures are in `slides/figures/`.
 # Unit tests: scorer reproduces all 89 official runs of Table 1, feature sanity checks
 .venv/bin/python -m pytest -q
 
-# Build + execute the self-contained submission notebook in a fresh kernel and a fresh cache
-# (writes submissions/*.ipynb, slides/figures/*, slides/results.tex, slides/errors.tex, results/*)
-.venv/bin/python -m src.build_notebook
+# Run every experiment stage (writes results/*, slides/figures/*, slides/results.tex, slides/errors.tex)
+.venv/bin/python -m src.runners
+
+# Run selected stages; their dependencies are added automatically
+.venv/bin/python -m src.runners s1s2 ablation
+.venv/bin/python -m src.runners --list        # stages and dependencies
+.venv/bin/python -m src.runners s3 --no-write # print results only
 
 # Compile the Beamer deck into submissions/*.pdf
 make -C slides
 ```
 
-`python -m src.build_notebook --script` runs the same cells as a plain Python script (faster debugging, no Jupyter).
-The notebook embeds the source of every `src/` module, so the submitted `.ipynb` needs only the dataset folder.
+Stages: `verify` (official scorer vs Table 1), `eda`, `example` (statement slide 3 trial pairs), `ner`, `s1s2`, `s3` (model selection and final system), `router`,
+`s4`, `ablation`, `significance`, `calibration`, `errors`, and `slides` (slide macros; runs everything). Parses and the
+feature table are cached in `cache/`.
 
 ## Method summary
 
@@ -103,7 +108,8 @@ needs the system OpenMP runtime (`brew install libomp`), which would make the no
 ```text
 sts-project/
 ├── data/resources/      # SemEval-2012 Task 6 resources, read-only (gitignored, not redistributed)
-├── src/                 # data, evaluation, preprocessing, features_*, models, analysis, build_notebook
+├── src/                 # data, evaluation, preprocessing, features_*, models, analysis
+│   └── runners/         # experiment stages and CLI (python -m src.runners)
 ├── tests/               # Table 1 reproduction and feature unit tests
 ├── notebooks/           # Exploratory notebooks (optional)
 ├── slides/              # LaTeX Beamer presentation source & generated figures
