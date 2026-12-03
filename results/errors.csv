@@ -1,21 +1,21 @@
 ,dataset,gold,pred,error,s1,s2
-0,MSRpar,1.5,3.5831459259385467,2.0831459259385467,"""It's going to happen,"" said Jim Santangelo, president of the Teamsters Joint Council 42 in El Monte.","""That really affects the companies, big time,"" said Jim Santangelo, president of the Teamsters Joint Council 42 in El Monte."
-1,MSRpar,1.4,3.457198653371399,2.0571986533713993,"RT Jones analyst Juli Niemann said Grant was ""the one we were all pulling for.","He has a very good reputation,"" RT Jones analyst Juli Niemann said of Grant."
-2,MSRpar,2.0,3.894426991943349,1.894426991943349,That package included increases to both the city's sales and income taxes.,He also objects to the sales and personal income tax increases in the package.
-3,MSRpar,5.0,3.122095345815199,-1.877904654184801,The company claims it's the largest single Apple VAR Xserve sale to date.,The company claimed it is the largest sale of Xserves by an Apple retailer.
-4,MSRvid,4.8,1.5896218520820393,-3.2103781479179605,A kangroo is eating something.,A kangaroo is eating.
-5,MSRvid,4.0,0.949877998748465,-3.050122001251535,A woman puts cosmetics on her eyelid.,The woman is pencilling on eye shadow.
-6,MSRvid,3.8,0.9908031227328087,-2.8091968772671914,A woman is resting in a floating raft.,A woman relaxes in an inner tube.
-7,MSRvid,4.6,1.9159023079806068,-2.684097692019393,A badger is burrowing a hole.,A badger is digging the earth.
-8,SMTeuroparl,4.75,2.3705303118550436,-2.3794696881449564,The vote will take place today at 5.30 p.m.,The vote will take place on 17: 30.
-9,SMTeuroparl,4.75,2.385455868589376,-2.364544131410624,The vote will take place today at 5.30 p.m.,Vote will take place at 17 h 30.
-10,SMTeuroparl,5.0,3.475452952442634,-1.5245470475573661,The European Union has got to do something and do it quickly.,It is necessary that the European Union gets involved and that it makes it fast.
-11,SMTeuroparl,3.0,4.522726618999797,1.5227266189997968,Maij-Weggen report (A5-0323/2000),Maij-Weggen report (5 / 2000)
-12,OnWN,4.75,0.635092622526519,-4.114907377473481,"Bring back to life, return from the dead",cause to become alive again.
-13,OnWN,4.5,0.4040268767012794,-4.09597312329872,a concern or affair,some situation or event that is thought about.
-14,OnWN,4.75,0.7734593106920492,-3.9765406893079507,restrict or confine,place limits on (extent or access).
-15,OnWN,4.25,0.564064800946334,-3.6859351990536657,The act of having and controlling property.,the state or fact of being an owner.
-16,SMTnews,0.25,3.0751458233818507,2.8251458233818507,"Gays and other ""modern"" practices are rejected as self-indulgent.","The catch and other practices, because.  "
-17,SMTnews,0.25,2.932620703234151,2.682620703234151,Being a Muslim and being an Islamist are not the same thing.,It is necessary to are two different things.  
-18,SMTnews,0.5,2.8851064383728717,2.3851064383728717,"They are ignorant, poor, and sick.",They are for the moment.  
-19,SMTnews,3.75,1.5544520384449965,-2.1955479615550035,But US stock prices fell only 5.2% between May 9 and May 24.,"However, the American courses did not show that a fall of 5,2% between the 9 and on May 24."
+0,MSRpar,1.4,3.515502095655339,2.115502095655339,"RT Jones analyst Juli Niemann said Grant was ""the one we were all pulling for.","He has a very good reputation,"" RT Jones analyst Juli Niemann said of Grant."
+1,MSRpar,1.5,3.586458686489939,2.086458686489939,"""It's going to happen,"" said Jim Santangelo, president of the Teamsters Joint Council 42 in El Monte.","""That really affects the companies, big time,"" said Jim Santangelo, president of the Teamsters Joint Council 42 in El Monte."
+2,MSRpar,2.0,3.8841457018339596,1.8841457018339596,That package included increases to both the city's sales and income taxes.,He also objects to the sales and personal income tax increases in the package.
+3,MSRpar,4.75,2.89169973783769,-1.85830026216231,"The computers were reportedly located in the U.S., Canada and South Korea.","The PCs are scattered across the United States, Canada and South Korea."
+4,MSRvid,4.0,0.7725309640163778,-3.2274690359836224,A woman puts cosmetics on her eyelid.,The woman is pencilling on eye shadow.
+5,MSRvid,4.8,1.6041659587169352,-3.1958340412830646,A kangroo is eating something.,A kangaroo is eating.
+6,MSRvid,3.8,0.9287893386452972,-2.8712106613547026,A woman is resting in a floating raft.,A woman relaxes in an inner tube.
+7,MSRvid,4.6,1.814664528325128,-2.7853354716748715,A badger is burrowing a hole.,A badger is digging the earth.
+8,SMTeuroparl,4.75,2.4646513581941454,-2.2853486418058546,The vote will take place today at 5.30 p.m.,Vote will take place at 17 h 30.
+9,SMTeuroparl,4.75,2.4673100750204355,-2.2826899249795645,The vote will take place today at 5.30 p.m.,The vote will take place on 17: 30.
+10,SMTeuroparl,3.0,4.535751383104965,1.535751383104965,Maij-Weggen report (A5-0323/2000),Maij-Weggen report (5 / 2000)
+11,SMTeuroparl,5.0,3.4953364933090203,-1.5046635066909797,The European Union has got to do something and do it quickly.,It is necessary that the European Union gets involved and that it makes it fast.
+12,OnWN,4.75,0.7137193698791724,-4.036280630120828,"Bring back to life, return from the dead",cause to become alive again.
+13,OnWN,4.5,0.5065984751980379,-3.9934015248019623,a concern or affair,some situation or event that is thought about.
+14,OnWN,4.75,0.8444753980509321,-3.905524601949068,restrict or confine,place limits on (extent or access).
+15,OnWN,4.25,0.5571220197782771,-3.6928779802217226,The act of having and controlling property.,the state or fact of being an owner.
+16,SMTnews,0.25,3.0807466460557587,2.8307466460557587,"Gays and other ""modern"" practices are rejected as self-indulgent.","The catch and other practices, because.  "
+17,SMTnews,0.25,2.9425326609058438,2.6925326609058438,Being a Muslim and being an Islamist are not the same thing.,It is necessary to are two different things.  
+18,SMTnews,0.5,2.9242688367181606,2.4242688367181606,"They are ignorant, poor, and sick.",They are for the moment.  
+19,SMTnews,3.75,1.7152018502007906,-2.0347981497992094,But US stock prices fell only 5.2% between May 9 and May 24.,"However, the American courses did not show that a fall of 5,2% between the 9 and on May 24."

@@ -23,7 +23,7 @@ This repository implements, evaluates, and analyzes approaches for **Semantic Te
 - **10th Official Participant (`SRIUBC-SYSTEM2`)**: `0.7562` (`ALL`) — score `10` threshold.
 
 ### Final Racó Deliverables
-- `submissions/sts-SohamChakraborty-LuisDavidLandichoAntonio.ipynb`
+- `submissions/sts-SohamChakraborty-LuisDavidLandichoAntonio.ipynb` (not yet built; the pipeline runs from `src/runners`)
 - `submissions/sts-SohamChakraborty-LuisDavidLandichoAntonio.pdf`
 
 ## Setup (with `uv`)
@@ -55,14 +55,32 @@ domain-specialised protocol.
 | Official baseline (`tokencos`) | 0.3110 | 0.6732 | 0.4356 | 88 |
 | 10th official run (SRIUBC-SYSTEM2) | 0.7562 | 0.8111 | 0.5858 | 11 |
 | Best official run (UKP-run2) | 0.8239 | 0.8579 | 0.6773 | 2 |
-| Ours, unified stack | 0.8245 | 0.8804 | 0.7247 | – |
-| **Ours, specialised stack (final)** | **0.8513** | **0.8813** | **0.7231** | **1** |
+| Ours, unified stack | 0.8260 | 0.8812 | 0.7255 | – |
+| **Ours, specialised stack (final)** | **0.8523** | **0.8818** | **0.7238** | **1** |
 
-Per dataset (final): MSRpar 0.735 · MSRvid 0.894 · SMTeuroparl 0.478 · OnWN 0.745 · SMTnews 0.620.
-Paired bootstrap on ALL vs UKP-run2: Δ = +0.027, p < 0.001.
+Final system per dataset, with its rank among the 89 official runs plus ours (`results/official_comparison.csv`):
 
-Best test ALL per strategy (full feature set): S1 plain measure 0.621 · S2 NNLS-weighted average 0.722 ·
-S4 ML on representations 0.818 · **S3 ML on similarity measures 0.851** (0.852 SVR / 0.851 CV-selected stack).
+| | MSRpar | MSRvid | SMTeuroparl | OnWN | SMTnews |
+|---|---|---|---|---|---|
+| Final (specialised) | 0.735 (1) | 0.895 (1) | 0.478 (26) | 0.747 (1) | 0.621 (1) |
+| Unified | 0.729 (2) | 0.898 (1) | 0.558 (2) | 0.747 (1) | 0.547 (3) |
+
+The SMTeuroparl-only model transfers poorly to its test set, likely because test sentences are much shorter (median
+11 tokens vs 25 in train); the unified model ranks 2nd there. 95% Fisher CI of the final ALL: [0.842, 0.862]. Paired bootstrap on ALL vs UKP-run2:
+Δ = +0.028, p < 0.001; vs our unified stack: Δ = +0.026, p < 0.001.
+
+Best test ALL per strategy (full feature set): S1 plain measure 0.700 (char TF-IDF cosine) · S2 NNLS-weighted average
+0.721 · S4 ML on representations 0.818 · **S3 ML on similarity measures 0.852** (SVR and CV-selected stack).
+
+Does each dimension add to the previous set? (S3 SVR, paired bootstrap on test ALL, `results/ablation_increments.csv`)
+
+| Step | Unified Δ | Specialised Δ |
+|---|---|---|
+| Lexical → + syntax | +0.001 (p = 0.76) | +0.007 (p = 0.015) |
+| Full syntax → + lexical | +0.134 (p < 0.001) | +0.077 (p < 0.001) |
+| Lex + Syn → + semantic/NER | +0.028 (p < 0.001) | +0.017 (p < 0.001) |
+| Lex + Syn + Sem/NER → + LSA | −0.008 (p < 0.001) | −0.007 (p < 0.001) |
+
 Full tables are in `results/`, and figures are in `slides/figures/`.
 
 ## Reproducing everything
@@ -101,7 +119,7 @@ feature table are cached in `cache/`.
 | Ablations | dimensions × strategies 1–4 × protocol; words vs Porter stems vs spaCy lemmas |
 
 Gradient boosting uses scikit-learn's `HistGradientBoostingRegressor` rather than LightGBM. LightGBM's macOS wheel
-needs the system OpenMP runtime (`brew install libomp`), which would make the notebook less portable.
+needs the system OpenMP runtime (`brew install libomp`), which would make the project less portable.
 
 ## Repository Layout
 
