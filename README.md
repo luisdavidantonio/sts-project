@@ -39,7 +39,7 @@ uv pip install -e ".[dev]"
 ```
 
 ### Data Path Configuration
-By default, `src/config.py` reads datasets from `data/resources`, a local (gitignored) symlink to `../../sts-semeval-2012-resources`, the SemEval-2012 Task 6 resources folder next to this project. To run on another machine, set the `STS_DATA_DIR` environment variable:
+By default, `src/config.py` reads datasets from `data/resources/`, which holds the SemEval-2012 Task 6 resources (`train/`, `trial/`, `test-gold/`, `task6-submissions/`). The folder is gitignored and **not included in the repository**, because the data is subject to Microsoft Research's license terms (see `data/resources/train/00-readme.txt`). After cloning, place the official task resources (course materials or the SemEval-2012 Task 6 release) in `data/resources/`, or point to them elsewhere with the `STS_DATA_DIR` environment variable:
 
 ```bash
 export STS_DATA_DIR="/path/to/sts-semeval-2012-resources"
@@ -102,7 +102,7 @@ needs the system OpenMP runtime (`brew install libomp`), which would make the no
 
 ```text
 sts-project/
-├── data/resources       # Symlink to read-only SemEval-2012 Task 6 resources
+├── data/resources/      # SemEval-2012 Task 6 resources, read-only (gitignored, not redistributed)
 ├── src/                 # data, evaluation, preprocessing, features_*, models, analysis, build_notebook
 ├── tests/               # Table 1 reproduction and feature unit tests
 ├── notebooks/           # Exploratory notebooks (optional)

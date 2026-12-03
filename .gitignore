@@ -8,7 +8,7 @@ __pycache__/
 .ipynb_checkpoints/
 .ruff_cache/
 
-# Local data symlink & caches
+# Local data (SemEval-2012 resources, licensed, not redistributed) & caches
 data/resources
 cache/
 
