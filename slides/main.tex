@@ -89,8 +89,8 @@
       box/.style={draw=accent, fill=soft, rounded corners=3pt, align=center, minimum height=1.05cm, text width=2.45cm},
       arr/.style={-{Stealth[length=2mm]}, color=ink2, thick}]
     \node[box] (pre) {Normalise\\spaCy parse (cached)\\train-only IDF/IC};
-    \node[box, right=of pre, yshift=1.35cm] (lex) {\textbf{Lexical}\\101 features};
-    \node[box, right=of pre] (syn) {\textbf{Syntactic}\\30 delex.\ + 24 dep.};
+    \node[box, right=of pre, yshift=1.35cm] (lex) {\textbf{Lexical}\\88 features};
+    \node[box, right=of pre] (syn) {\textbf{Syntactic}\\30 delex.\ + 21 dep.};
     \node[box, right=of pre, yshift=-1.35cm] (sem) {\textbf{Semantic}\\WordNet, WSD, NER};
     \node[box, right=of syn] (agg) {S1 plain · S2 avg/NNLS\\S3 ML on measures\\S4 ML on $|v_1{-}v_2|, v_1{\odot}v_2$};
     \node[box, right=of agg] (cal) {Domain protocol\\unified / specialised\\/ auto router};
@@ -196,7 +196,7 @@
   \centering
   \includegraphics[width=\textwidth]{ablation_all}\\[0.3em]
   \begin{minipage}{0.97\textwidth}\small
-    Syntax alone (delexicalised) is weak; lexical anchors recover most of it. Lexical features carry the signal and
+    Syntax alone (delexicalised) is weak (constant domain-mean dummy gets ALL \dummyALL); lexical anchors recover most of it. Lexical features carry the signal and
     WordNet/NER add the next gain; train-only LSA slightly hurts. S3 $>$ S4 $>$ S2 $>$ S1, and
     \textbf{specialisation helps every learner and feature set}. $\star$ best, $\approx$ not significantly worse (paired bootstrap).
   \end{minipage}
@@ -211,12 +211,12 @@
         \toprule & S1 & S3 spec. \\ \midrule
         words & \viewWordPlain & \viewWordSpec \\
         Porter stems & \viewStemPlain & \viewStemSpec \\
-        WN lemmas & \viewLemmaPlain & \viewLemmaSpec \\ \bottomrule
+        spaCy lemmas & \viewLemmaPlain & \viewLemmaSpec \\ \bottomrule
       \end{tabular}
     \end{column}
     \begin{column}{0.3\textwidth}
       \textbf{\color{accent}WSD (T06)}\\[0.3em]
-      \small Plain measure, test ALL:\\
+      \small Matched IDF path, test ALL:\\
       max-synset WordNet sim \maxsynALL\\
       Lesk-sense sim \leskALL\\[0.3em]
       \footnotesize Lesk on one sentence of context often picks a wrong sense.
@@ -227,7 +227,8 @@
       both find entities: \nerBoth\\
       only spaCy: \nerOnlySpacy\\
       only NLTK: \nerOnlyNltk\\
-      entity sets agree ($J\ge.5$): \nerAgree
+      agree ($J\ge.5$, all): \nerAgree\\
+      agree ($J\ge.5$ $|$ both): \nerAgreeCond
     \end{column}
   \end{columns}
   \vspace{1em}

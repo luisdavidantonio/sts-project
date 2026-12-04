@@ -221,6 +221,29 @@ def _dep_features(sent_left: ParsedSentence, sent_right: ParsedSentence, stats: 
     return feats
 
 
+SYNTACTIC_TRAIN_FITTED_COLS: tuple[str, ...] = (
+    "syn_dep_wdrc",
+    "syn_dep_wdrc_unlabeled",
+)
+
+
+def extract_syntactic_train_fitted(pairs: Sequence[Pair], stats: CorpusStats) -> pd.DataFrame:
+    """Recompute only the train-fitted syntactic features (IDF-weighted wdrc) for leak-free CV folds."""
+    rows: list[dict[str, float]] = []
+    for sent_left, sent_right in pairs:
+        rows.append(
+            {
+                "syn_dep_wdrc": weighted_relation_coverage(
+                    dep_triples(sent_left, "labeled"), dep_triples(sent_right, "labeled"), stats
+                ),
+                "syn_dep_wdrc_unlabeled": weighted_relation_coverage(
+                    dep_triples(sent_left, "unlabeled"), dep_triples(sent_right, "unlabeled"), stats
+                ),
+            }
+        )
+    return pd.DataFrame(rows)
+
+
 def extract_syntactic_features(
     pairs: Sequence[Pair],
     stats: CorpusStats,

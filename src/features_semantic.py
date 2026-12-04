@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 from functools import lru_cache
-from typing import Any, Callable, Sequence
+from typing import Any, Callable, Mapping, Sequence
 
 import numpy as np
 import pandas as pd
@@ -20,7 +20,7 @@ from src.config import RANDOM_SEED
 from src.features_lexical import Pair, lemmas, set_sims
 from src.preprocessing import CorpusStats, ParsedSentence
 
-WN_POS: dict[str, str] = {"NOUN": wn.NOUN, "PROPN": wn.NOUN, "VERB": wn.VERB, "ADJ": wn.ADJ, "ADV": wn.ADV}
+WN_POS: dict[str, str] = {"NOUN": "n", "PROPN": "n", "VERB": "v", "ADJ": "a", "ADV": "r"}
 MAX_SENSES: int = 3
 MEASURES: tuple[str, ...] = ("path", "wup", "lch", "lin", "res")
 NER_GROUPS: dict[str, set[str]] = {
@@ -30,10 +30,25 @@ NER_GROUPS: dict[str, set[str]] = {
     "time": {"DATE", "TIME"},
     "num": {"CARDINAL", "MONEY", "QUANTITY", "PERCENT", "ORDINAL"},
 }
-_LCH_MAX: dict[str, float] = {wn.NOUN: -math.log(1.0 / (2.0 * 20.0)), wn.VERB: -math.log(1.0 / (2.0 * 14.0))}
+_LCH_MAX: dict[str, float] = {"n": -math.log(1.0 / (2.0 * 20.0)), "v": -math.log(1.0 / (2.0 * 14.0))}
 
 _IC: dict[str, Any] | None = None
+_IC_MAX: dict[str, float] = {"n": 15.0, "v": 15.0}
 _NE_CHUNKER: Any = None
+
+
+def _compute_ic_max(ic_table: dict[str, Any]) -> dict[str, float]:
+    """Compute per-POS maximum corpus information content for Resnik [0, 1] scaling."""
+    maxima: dict[str, float] = {}
+    for pos in ("n", "v"):
+        pos_counts = ic_table.get(pos, {})
+        root = float(pos_counts.get(0, 0.0))
+        if root > 0.0:
+            ic_vals = [-math.log(float(cnt) / root) for key, cnt in pos_counts.items() if key != 0 and cnt > 0.0]
+            maxima[pos] = max(ic_vals) if ic_vals else 15.0
+        else:
+            maxima[pos] = 15.0
+    return maxima
 
 
 class _TrainCorpus:
@@ -50,10 +65,10 @@ class _TrainCorpus:
 
 def fit_wordnet_ic(train_parses: Sequence[ParsedSentence]) -> dict[str, Any]:
     """Estimate Resnik/Lin WordNet information content strictly on training pairs."""
-    global _IC
+    global _IC, _IC_MAX
     tokens = [sent.lemmas[i] for sent in train_parses for i in sent.content_idx() if sent.pos[i] in WN_POS]
     _IC = wn.ic(_TrainCorpus(tokens), weight_senses_equally=False, smoothing=1.0)
-    _word_sims_ordered.cache_clear()
+    _IC_MAX = _compute_ic_max(_IC)
     return _IC
 
 
@@ -88,43 +103,114 @@ def _hyper_closure(lemma: str, pos: str) -> frozenset[str]:
 
 
 @lru_cache(maxsize=None)
-def _word_sims_ordered(lemma_a: str, lemma_b: str, pos: str) -> tuple[float, ...]:
-    """Compute max-over-synsets (path, wup, lch, lin, res) scaled to [0, 1] for ordered lemmas."""
+def _word_sims_static_ordered(lemma_a: str, lemma_b: str, pos: str) -> tuple[float, float, float]:
+    """Compute IC-independent max-over-synsets (path, wup, lch) scaled to [0, 1] for ordered lemmas."""
     synsets_a, synsets_b = _synsets(lemma_a, pos), _synsets(lemma_b, pos)
     if not synsets_a or not synsets_b:
-        return (0.0,) * len(MEASURES)
+        return (0.0, 0.0, 0.0)
     if set(synsets_a) & set(synsets_b):
-        return (1.0,) * len(MEASURES)
+        return (1.0, 1.0, 1.0)
 
-    best = [0.0] * len(MEASURES)
-    is_hier = pos in (wn.NOUN, wn.VERB)
+    best_path = best_wup = best_lch = 0.0
+    is_hier = pos in ("n", "v")
     for syn_a in synsets_a:
         for syn_b in synsets_b:
             path_val = syn_a.path_similarity(syn_b) or 0.0
             if not is_hier:
-                vals = [path_val] * len(MEASURES)
+                wup_val = lch_val = path_val
             else:
                 wup_val = syn_a.wup_similarity(syn_b) or 0.0
                 lch_val = (syn_a.lch_similarity(syn_b) or 0.0) / _LCH_MAX[pos]
-                lin_val = 0.0
-                res_val = 0.0
-                if _IC is not None:
-                    try:
-                        lin_val = min(1.0, syn_a.lin_similarity(syn_b, _IC) or 0.0)
-                        res_val = min(1.0, (syn_a.res_similarity(syn_b, _IC) or 0.0) / 15.0)
-                    except (ZeroDivisionError, ValueError, KeyError, WordNetError):
-                        lin_val = res_val = 0.0
-                vals = [path_val, wup_val, lch_val, lin_val, res_val]
-            best = [max(prev, cur) for prev, cur in zip(best, vals)]
-    return tuple(best)
+            if path_val > best_path:
+                best_path = path_val
+            if wup_val > best_wup:
+                best_wup = wup_val
+            if lch_val > best_lch:
+                best_lch = lch_val
+    return (best_path, best_wup, best_lch)
 
 
-def _word_sims(lemma_a: str, lemma_b: str, pos: str) -> tuple[float, ...]:
+@lru_cache(maxsize=None)
+def _common_hypernym_offsets(syn_a: Any, syn_b: Any) -> tuple[int, ...]:
+    """Cache WordNet common-hypernym offsets for a synset pair (taxonomy is static)."""
+    return tuple(sub.offset() for sub in syn_a.common_hypernyms(syn_b))
+
+
+def _ic_value(icpos: Mapping[int, float], offset: int, root: float) -> float:
+    """Compute NLTK-identical information content -log(count / root) for one synset offset."""
+    count = icpos.get(offset, 0.0)
+    return 1e300 if count == 0.0 else -math.log(count / root)
+
+
+def _word_sims_ic_ordered(
+    lemma_a: str,
+    lemma_b: str,
+    pos: str,
+    ic_table: dict[str, Any] | None,
+    ic_max: dict[str, float],
+    ic_cache: dict[tuple[str, str, str], tuple[float, float]],
+) -> tuple[float, float]:
+    """Compute IC-dependent max-over-synsets (lin, res) scaled to [0, 1] with a per-IC cache."""
+    key = (lemma_a, lemma_b, pos)
+    cached = ic_cache.get(key)
+    if cached is not None:
+        return cached
+
+    synsets_a, synsets_b = _synsets(lemma_a, pos), _synsets(lemma_b, pos)
+    if not synsets_a or not synsets_b:
+        val = (0.0, 0.0)
+    elif set(synsets_a) & set(synsets_b):
+        val = (1.0, 1.0)
+    elif pos not in ("n", "v"):
+        path_val = _word_sims_static_ordered(lemma_a, lemma_b, pos)[0]
+        val = (path_val, path_val)
+    elif ic_table is None:
+        val = (0.0, 0.0)
+    else:
+        icpos = ic_table.get(pos)
+        root = float(icpos.get(0, 0.0)) if icpos else 0.0
+        if not icpos or root <= 0.0:
+            val = (0.0, 0.0)
+        else:
+            best_lin = best_res = 0.0
+            denom = ic_max[pos]
+            for syn_a in synsets_a:
+                ic1 = _ic_value(icpos, syn_a.offset(), root)
+                for syn_b in synsets_b:
+                    ic2 = _ic_value(icpos, syn_b.offset(), root)
+                    sub_offsets = _common_hypernym_offsets(syn_a, syn_b)
+                    if not sub_offsets:
+                        lcs_ic = 0.0
+                    else:
+                        min_cnt = min(icpos.get(off, 0.0) for off in sub_offsets)
+                        lcs_ic = 1e300 if min_cnt == 0.0 else -math.log(min_cnt / root)
+                    ic_sum = ic1 + ic2
+                    lin_val = min(1.0, (2.0 * lcs_ic) / ic_sum) if ic_sum > 0.0 else 0.0
+                    res_val = min(1.0, lcs_ic / denom) if denom > 0.0 else 0.0
+                    if lin_val > best_lin:
+                        best_lin = lin_val
+                    if res_val > best_res:
+                        best_res = res_val
+            val = (best_lin, best_res)
+    ic_cache[key] = val
+    return val
+
+
+def _word_sims(
+    lemma_a: str,
+    lemma_b: str,
+    pos: str,
+    ic_table: dict[str, Any] | None,
+    ic_max: dict[str, float],
+    ic_cache: dict[tuple[str, str, str], tuple[float, float]],
+) -> tuple[float, ...]:
     """Compute symmetric WordNet similarity tuple between two lemmas of the same POS."""
     if lemma_a == lemma_b:
         return (1.0,) * len(MEASURES)
     lo, hi = (lemma_a, lemma_b) if lemma_a <= lemma_b else (lemma_b, lemma_a)
-    return _word_sims_ordered(lo, hi, pos)
+    path_val, wup_val, lch_val = _word_sims_static_ordered(lo, hi, pos)
+    lin_val, res_val = _word_sims_ic_ordered(lo, hi, pos, ic_table, ic_max, ic_cache)
+    return (path_val, wup_val, lch_val, lin_val, res_val)
 
 
 def _content_words(sent: ParsedSentence) -> list[tuple[str, str]]:
@@ -132,13 +218,19 @@ def _content_words(sent: ParsedSentence) -> list[tuple[str, str]]:
     return [(sent.lemmas[i], WN_POS[sent.pos[i]]) for i in sent.content_idx() if sent.pos[i] in WN_POS]
 
 
-def _sim_matrix(words_left: list[tuple[str, str]], words_right: list[tuple[str, str]]) -> np.ndarray:
+def _sim_matrix(
+    words_left: list[tuple[str, str]],
+    words_right: list[tuple[str, str]],
+    ic_table: dict[str, Any] | None,
+    ic_max: dict[str, float],
+    ic_cache: dict[tuple[str, str, str], tuple[float, float]],
+) -> np.ndarray:
     """Build a (len_left, len_right, n_measures) WordNet similarity tensor."""
     matrix = np.zeros((len(words_left), len(words_right), len(MEASURES)), dtype=float)
     for i, (lem_a, pos_a) in enumerate(words_left):
         for j, (lem_b, pos_b) in enumerate(words_right):
             if pos_a == pos_b:
-                matrix[i, j] = _word_sims(lem_a, lem_b, pos_a)
+                matrix[i, j] = _word_sims(lem_a, lem_b, pos_a, ic_table, ic_max, ic_cache)
             elif lem_a == lem_b:
                 matrix[i, j] = 1.0
     return matrix
@@ -191,21 +283,14 @@ def _relation_overlap(
 
 @lru_cache(maxsize=None)
 def _cached_lesk_senses(context: tuple[str, ...], content: tuple[tuple[str, str], ...]) -> tuple[Any, ...]:
-    """Disambiguate content words with simplified Lesk using the sentence tokens as context."""
-    senses: list[Any] = []
-    for lemma, pos in content:
-        if _synsets(lemma, pos):
-            chosen = lesk(context, lemma, pos)
-            if chosen is not None:
-                senses.append(chosen)
-    return tuple(senses)
+    """Disambiguate each content word with simplified Lesk, aligned 1-to-1 with content (None if unresolved)."""
+    return tuple(lesk(context, lemma, pos) if _synsets(lemma, pos) else None for lemma, pos in content)
 
 
-def _lesk_senses(sent: ParsedSentence) -> list[Any]:
-    """Return Lesk-disambiguated WordNet synsets for a parsed sentence."""
+def _lesk_senses(sent: ParsedSentence, content: list[tuple[str, str]]) -> list[Any]:
+    """Return position-aligned Lesk-disambiguated synsets (or None) for content words."""
     context = tuple(sent.lower[i] for i in sent.word_idx())
-    content = tuple(_content_words(sent))
-    return list(_cached_lesk_senses(context, content))
+    return list(_cached_lesk_senses(context, tuple(content)))
 
 
 @lru_cache(maxsize=None)
@@ -270,13 +355,48 @@ def _ner_features(sent_left: ParsedSentence, sent_right: ParsedSentence) -> dict
     return feats
 
 
-def _wordnet_features(sent_left: ParsedSentence, sent_right: ParsedSentence, stats: CorpusStats) -> dict[str, float]:
+@lru_cache(maxsize=None)
+def _synset_path_sim(syn_a: Any, syn_b: Any) -> float:
+    """Cache symmetric WordNet path_similarity between two synsets."""
+    return float(syn_a.path_similarity(syn_b) or 0.0)
+
+
+def _lesk_path_sim(
+    words_left: list[tuple[str, str]],
+    words_right: list[tuple[str, str]],
+    lesk_left: list[Any],
+    lesk_right: list[Any],
+    idf_left: np.ndarray,
+    idf_right: np.ndarray,
+) -> float:
+    """Compute IDF-weighted bidirectional Lesk path similarity with exact-lemma fallback."""
+    if not words_left or not words_right:
+        return 0.0
+    lesk_mat = np.zeros((len(words_left), len(words_right), 1), dtype=float)
+    for i, ((lem_a, pos_a), syn_a) in enumerate(zip(words_left, lesk_left)):
+        for j, ((lem_b, pos_b), syn_b) in enumerate(zip(words_right, lesk_right)):
+            if lem_a == lem_b:
+                lesk_mat[i, j, 0] = 1.0
+            elif pos_a == pos_b and syn_a is not None and syn_b is not None:
+                lo, hi = (syn_a, syn_b) if syn_a.name() <= syn_b.name() else (syn_b, syn_a)
+                lesk_mat[i, j, 0] = _synset_path_sim(lo, hi)
+    return float(mihalcea(lesk_mat, idf_left, idf_right)[0])
+
+
+def _wordnet_features(
+    sent_left: ParsedSentence,
+    sent_right: ParsedSentence,
+    stats: CorpusStats,
+    ic_table: dict[str, Any] | None,
+    ic_max: dict[str, float],
+    ic_cache: dict[tuple[str, str, str], tuple[float, float]],
+) -> dict[str, float]:
     """Compute WordNet similarity, PWN, greedy alignment, relation, and Lesk WSD features."""
     feats: dict[str, float] = {}
     words_left, words_right = _content_words(sent_left), _content_words(sent_right)
     idf_left = np.array([stats.idf(lem) for lem, _ in words_left], dtype=float)
     idf_right = np.array([stats.idf(lem) for lem, _ in words_right], dtype=float)
-    matrix = _sim_matrix(words_left, words_right)
+    matrix = _sim_matrix(words_left, words_right, ic_table, ic_max, ic_cache)
     for name, val in zip(MEASURES, mihalcea(matrix, idf_left, idf_right)):
         feats[f"sem_mihalcea_{name}"] = float(val)
 
@@ -293,19 +413,31 @@ def _wordnet_features(sent_left: ParsedSentence, sent_right: ParsedSentence, sta
     feats["sem_hypernym_overlap"] = _relation_overlap(
         words_left, words_right, lambda lem, pos: _synonyms(lem, pos) | _hyper_closure(lem, pos)
     )
-    lemmas_right = {lem for lem, _ in words_right}
-    feats["sem_antonym_conflicts"] = float(
-        sum(len(lemmas_right & _antonyms(lem, pos)) for lem, pos in words_left)
-    )
+    unique_left, unique_right = set(words_left), set(words_right)
+    lemmas_left = {lem for lem, _ in unique_left}
+    lemmas_right = {lem for lem, _ in unique_right}
+    left_conflicts = {(lem, ant) for lem, pos in unique_left for ant in (lemmas_right & _antonyms(lem, pos))}
+    right_conflicts = {(ant, lem) for lem, pos in unique_right for ant in (lemmas_left & _antonyms(lem, pos))}
+    feats["sem_antonym_conflicts"] = float(len(left_conflicts | right_conflicts))
 
-    lesk_left, lesk_right = _lesk_senses(sent_left), _lesk_senses(sent_right)
-    feats["sem_lesk_jac"] = set_sims(set(lesk_left), set(lesk_right))[0]
-    if lesk_left and lesk_right:
-        sense_sim = np.array([[a.path_similarity(b) or 0.0 for b in lesk_right] for a in lesk_left], dtype=float)
-        feats["sem_lesk_path"] = 0.5 * (float(sense_sim.max(axis=1).mean()) + float(sense_sim.max(axis=0).mean()))
-    else:
-        feats["sem_lesk_path"] = 0.0
+    lesk_left, lesk_right = _lesk_senses(sent_left, words_left), _lesk_senses(sent_right, words_right)
+    feats["sem_lesk_jac"] = set_sims(
+        {s for s in lesk_left if s is not None}, {s for s in lesk_right if s is not None}
+    )[0]
+    feats["sem_lesk_path"] = _lesk_path_sim(words_left, words_right, lesk_left, lesk_right, idf_left, idf_right)
     return feats
+
+
+SEMANTIC_TRAIN_FITTED_COLS: tuple[str, ...] = (
+    "sem_mihalcea_path",
+    "sem_mihalcea_wup",
+    "sem_mihalcea_lch",
+    "sem_mihalcea_lin",
+    "sem_mihalcea_res",
+    "sem_glao",
+    "sem_lesk_path",
+)
+LSA_TRAIN_FITTED_COLS: tuple[str, ...] = ("lsa_cosine",)
 
 
 @dataclass
@@ -313,24 +445,34 @@ class SemanticResources:
     """Train-only corpus stats, LSA space, and WordNet IC needed for semantic extraction."""
 
     stats: CorpusStats
-    lsa_vectorizer: TfidfVectorizer
-    lsa: TruncatedSVD
+    lsa_vectorizer: TfidfVectorizer | None = None
+    lsa: TruncatedSVD | None = None
     wordnet_ic: dict[str, Any] | None = None
 
 
 def fit_semantic_resources(
-    train_parses: Sequence[ParsedSentence], stats: CorpusStats, n_components: int = 100
+    train_parses: Sequence[ParsedSentence],
+    stats: CorpusStats,
+    n_components: int = 100,
+    fit_ic: bool = True,
+    fit_lsa: bool = True,
 ) -> SemanticResources:
-    """Fit WordNet IC and a train-only TF-IDF TruncatedSVD space."""
-    ic_table = fit_wordnet_ic(train_parses)
-    vectorizer = TfidfVectorizer(token_pattern=r"\S+", sublinear_tf=True, stop_words="english")
-    matrix = vectorizer.fit_transform([" ".join(lemmas(sent)) for sent in train_parses])
-    svd = TruncatedSVD(n_components=n_components, random_state=RANDOM_SEED).fit(matrix)
+    """Fit WordNet IC and/or a train-only TF-IDF TruncatedSVD space."""
+    ic_table = fit_wordnet_ic(train_parses) if fit_ic else None
+    vectorizer: TfidfVectorizer | None = None
+    svd: TruncatedSVD | None = None
+    if fit_lsa:
+        vectorizer = TfidfVectorizer(token_pattern=r"\S+", sublinear_tf=True, stop_words="english")
+        matrix = vectorizer.fit_transform([" ".join(lemmas(sent)) for sent in train_parses])
+        n_comp = min(n_components, max(1, min(matrix.shape) - 1))
+        svd = TruncatedSVD(n_components=n_comp, random_state=RANDOM_SEED).fit(matrix)
     return SemanticResources(stats=stats, lsa_vectorizer=vectorizer, lsa=svd, wordnet_ic=ic_table)
 
 
 def lsa_cosine(pairs: Sequence[Pair], res: SemanticResources) -> np.ndarray:
     """Compute cosine similarity in the train-only TruncatedSVD LSA space."""
+    if res.lsa_vectorizer is None or res.lsa is None:
+        return np.zeros(len(pairs), dtype=float)
     vec_left = res.lsa.transform(res.lsa_vectorizer.transform([" ".join(lemmas(left)) for left, _ in pairs]))
     vec_right = res.lsa.transform(res.lsa_vectorizer.transform([" ".join(lemmas(right)) for _, right in pairs]))
     num = (vec_left * vec_right).sum(axis=1)
@@ -338,16 +480,49 @@ def lsa_cosine(pairs: Sequence[Pair], res: SemanticResources) -> np.ndarray:
     return np.divide(num, den, out=np.zeros_like(num), where=den > 0)
 
 
+def extract_semantic_train_fitted(
+    pairs: Sequence[Pair],
+    res: SemanticResources,
+    include_semantic: bool = True,
+    include_lsa: bool = True,
+) -> pd.DataFrame:
+    """Recompute only train-fitted semantic/LSA features (IDF, WordNet IC, LSA) for leak-free CV folds."""
+    cols_data: dict[str, Any] = {}
+    if include_semantic:
+        ic_table = res.wordnet_ic
+        ic_max = _compute_ic_max(ic_table) if ic_table is not None else {"n": 15.0, "v": 15.0}
+        ic_cache: dict[tuple[str, str, str], tuple[float, float]] = {}
+        rows: list[dict[str, float]] = []
+        for sent_left, sent_right in pairs:
+            words_left, words_right = _content_words(sent_left), _content_words(sent_right)
+            idf_left = np.array([res.stats.idf(lem) for lem, _ in words_left], dtype=float)
+            idf_right = np.array([res.stats.idf(lem) for lem, _ in words_right], dtype=float)
+            matrix = _sim_matrix(words_left, words_right, ic_table, ic_max, ic_cache)
+            feats = {f"sem_mihalcea_{name}": float(val) for name, val in zip(MEASURES, mihalcea(matrix, idf_left, idf_right))}
+            feats["sem_glao"] = greedy_align(matrix[..., 1], idf_left, idf_right) if matrix.size else 0.0
+            lesk_left, lesk_right = _lesk_senses(sent_left, words_left), _lesk_senses(sent_right, words_right)
+            feats["sem_lesk_path"] = _lesk_path_sim(words_left, words_right, lesk_left, lesk_right, idf_left, idf_right)
+            rows.append(feats)
+        df = pd.DataFrame(rows)
+    else:
+        df = pd.DataFrame(index=range(len(pairs)))
+
+    if include_lsa:
+        cols_data["lsa_cosine"] = lsa_cosine(pairs, res)
+        for key, val in cols_data.items():
+            df[key] = val
+    return df
+
+
 def extract_semantic_features(pairs: Sequence[Pair], res: SemanticResources) -> pd.DataFrame:
     """Extract WordNet similarities, greedy alignment, antonyms, Lesk WSD, NER, and LSA cosine."""
-    global _IC
-    if res.wordnet_ic is not None and _IC is not res.wordnet_ic:
-        _IC = res.wordnet_ic
-        _word_sims_ordered.cache_clear()
+    ic_table = res.wordnet_ic if res.wordnet_ic is not None else _IC
+    ic_max = _compute_ic_max(ic_table) if ic_table is not None else _IC_MAX
+    ic_cache: dict[tuple[str, str, str], tuple[float, float]] = {}
 
     rows: list[dict[str, float]] = []
     for sent_left, sent_right in pairs:
-        feats = _wordnet_features(sent_left, sent_right, res.stats)
+        feats = _wordnet_features(sent_left, sent_right, res.stats, ic_table, ic_max, ic_cache)
         feats.update(_ner_features(sent_left, sent_right))
         rows.append(feats)
     df = pd.DataFrame(rows)

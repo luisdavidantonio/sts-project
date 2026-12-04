@@ -186,7 +186,7 @@ for domain in TRAIN_DATASETS:
 * **Domain scale shift:** `MSRvid` spans the full `[0, 5]` range (mean ≈ 2.2), `MSRpar` concentrates between `2` and `4.5`, and `SMTeuroparl` / `SMTnews` are heavily skewed toward `4–5` (mean ≈ 4.3–4.6). A single global model struggles to maximize `ALL` without domain calibration.
 * **Verified length shift:** `SMTeuroparl` shrinks from median ≈ 28 tokens in train to ≈ 11 tokens in test (Mann–Whitney $p \\ll 10^{-10}$), while `MSRpar` and `MSRvid` preserve their length distributions.
 * **Surprise domains:** `OnWN` pairs OntoNotes sense descriptions with WordNet gloss fragments; `SMTnews` resembles `SMTeuroparl` in genre.
-* **Identical pairs:** `53` pairs in `SMTeuroparl-test` and `14` in `SMTnews` are exact surface matches with high gold scores (≥ 4.6), motivating an exact-match post-processing rule (`-> 5.0`)."""),
+* **Identical pairs:** `9` pairs in `SMTeuroparl-train` are exact surface matches and all 9 carry gold score `5.0` (matching the rubric definition of score 5: *"completely equivalent"*), motivating an exact-match post-processing rule (`-> 5.0`)."""),
     (MD, """## 4. Preprocessing & Corpus Statistics
 
 `normalize_text` applies TakeLab-style surface clean-up (quotes, `US$`/`$US`, contractions, internal hyphens/slashes, thousands commas). Each unique sentence (8,295 total) is parsed once using spaCy `en_core_web_sm` (verified to carry 0 static word vectors) and cached to disk. IDF and information-content tables are fitted strictly on the 4,468 training sentences."""),
@@ -226,9 +226,9 @@ We organize features into three modular layers so every dimension can be evaluat
 
 | Group | # | Core Signals |
 |---|---:|---|
-| **Lexical** (`lex_`) | 101 | Word/lemma 1–4-grams, Porter-stem 1–2-grams, content 1–2-grams, skip-bigrams, char 2–5-grams, train TF-IDF cosine (lemma & char), TakeLab `wwc`, LCStr/LCS/GST/Levenshtein/Jaro–Winkler, Soft Cardinality, chrF/BLEU, length & IC diffs, numbers, capitalized words, tickers |
+| **Lexical** (`lex_`) | 88 | Word/lemma 1–4-grams, Porter-stem 1–2-grams, content 1–2-grams, skip-bigrams, char 2–5-grams, train TF-IDF cosine (lemma & char), TakeLab `wwc`, LCStr/LCS/GST/Levenshtein/Jaro–Winkler, Soft Cardinality, chrF/BLEU, length & IC diffs, numbers, capitalized words, tickers |
 | **Syntax-A (delexicalized)** (`syn_delex_`) | 30 | POS & fine-tag $n$-grams, POS/dep-label cosine, `(dep, head_pos, child_pos)` overlap, per-POS diffs, NLTK `RegexpParser` NP/VP/PP chunks (T07), clause counts, tree depth, root POS/tag match |
-| **Syntax-B (lexicalized deps)** (`syn_dep_`) | 24 | `(dep, head_lemma, child_lemma)` overlap (all/unlabeled/content), IDF-weighted `wdrc`, root lemma match, subject/object/PSO role alignment, noun-chunk overlap, negation mismatch |
+| **Syntax-B (lexicalized deps)** (`syn_dep_`) | 21 | `(dep, head_lemma, child_lemma)` overlap (all/unlabeled/content), IDF-weighted `wdrc`, root lemma match, subject/object/PSO role alignment, noun-chunk overlap, negation mismatch |
 | **Semantic & NER** (`sem_`, `ner_`) | 26 | Mihalcea IDF-weighted WordNet similarity (`path`, `wup`, `lch`, `lin`, `res` with train-only IC), TakeLab $P_{WN}$, greedy lemma alignment (`glao`), synonym/hypernym overlap, antonym conflicts, Lesk WSD, spaCy typed NER + NLTK `ne_chunk` |
 | **LSA ablation** (`lsa_`) | 1 | Cosine in a 100-d TruncatedSVD space fitted strictly on training TF-IDF |
 
@@ -248,7 +248,7 @@ test_sents = pd.concat([meta[meta.split == "test-gold"].s1, meta[meta.split == "
 ner_agree = ner_agreement(parses, test_sents, nltk_entities)
 display(ner_agree.round(3).to_frame("share").T)
 print("example:", example_parse.tokens[:6], "| spaCy:", example_parse.ents, "| NLTK:", sorted(nltk_entities(example_parse)))"""),
-    (MD, """**Entity coverage & tool comparison:** `MSRpar` is entity-heavy (≈ 2.7 entities/sentence) with under half seen in training, meaning NER overlap must be computed dynamically per pair rather than memorized. Both spaCy and NLTK `ne_chunk` flag entity-bearing sentences similarly (≈ 29% both), yet agree on exact entity sets (Jaccard ≥ 0.5) in only ≈ 21% of sentences because NLTK's MaxEnt chunker often splits multi-word names and misses dates/numbers.
+    (MD, """**Entity coverage & tool comparison:** `MSRpar` is entity-heavy (≈ 2.7 entities/sentence) with under half seen in training, meaning NER overlap must be computed dynamically per pair rather than memorized. Restricting spaCy to comparable person/org/location classes (`PERSON`, `ORG`, `GPE`, `LOC`, `FAC`, `NORP`), both spaCy and NLTK `ne_chunk` flag entity-bearing sentences similarly (≈ 29% of all sentences) and reach Jaccard ≥ 0.5 on ≈ 71.5% of those entity-bearing sentences (≈ 21% of all test sentences), with disagreements driven mainly by multi-word boundary splits and recall differences.
 
 ### 5.4 Assemble Feature Table & Quick Sanity Check (Slide 3 Paraphrase Example)"""),
     (MODULE, "models"),
@@ -293,24 +293,24 @@ display(demo_row[demo_cols].round(3))"""),
 
 | Strategy | What is Learned | Implementation |
 |---|---|---|
-| **S1** Plain measure | Nothing: one measure *is* the score | Best single measure per dimension selected on train $r$ |
-| **S2** Mixture of measures | Unweighted top-10 mean or NNLS linear combination | Train-fitted min–max scaling + `LinearRegression(positive=True)` |
-| **S3** ML on similarity vector | Non-linear regressor over 180 engineered measures | Ridge, Log-linear, RBF-SVR (tuned), HistGBR, Stacked Ensemble |
+| **S1** Plain measure | Nothing: one measure *is* the score | Oriented by within-domain train $r$; best measure selected on oriented pooled train $r$ |
+| **S2** Mixture of measures | Unweighted top-10 mean or NNLS linear combination | Within-domain-oriented train min–max scaling + `LinearRegression(positive=True)` |
+| **S3** ML on similarity vector | Non-linear regressor over 165 engineered measures | Ridge, Log-linear, RBF-SVR (tuned), HistGBR, Stacked Ensemble |
 | **S4** ML on sentence representations | Regressor directly over $\\lvert v_1 - v_2\\rvert$ and $v_1 \\odot v_2$ | Train-fitted sparse TF-IDF views with Ridge & RBF-SVR |
 
 ### 6.1 S1 — Plain Individual Measures & WSD Comparison (T06)"""),
     (CODE, """plain = plain_measures(train_df, test_df, feature_columns(table))
 best_per_group = plain.groupby("group", sort=False).head(1).set_index("group")
-display(best_per_group[["feature", "train_r", "ALL", "Mean", *TEST_DATASETS]])
-display(plain.head(10)[["feature", "group", "train_r", "ALL", "Mean"]])
+display(best_per_group[["feature", "train_within_r", "train_r", "ALL", "Mean", *TEST_DATASETS]])
+display(plain.head(10)[["feature", "group", "train_within_r", "train_r", "ALL", "Mean"]])
 
 wsd = plain.set_index("feature").loc[
     ["sem_mihalcea_path", "sem_lesk_path", "sem_lesk_jac", "sem_synonym_overlap"],
-    ["train_r", "ALL", "Mean", *TEST_DATASETS],
+    ["train_within_r", "ALL", "Mean", *TEST_DATASETS],
 ]
-display(Markdown("**WSD (T06): Lesk disambiguated senses vs max-over-synsets similarity**"))
+display(Markdown("**WSD (T06): matched IDF-weighted Lesk single-sense vs max-over-synsets path similarity**"))
 display(wsd)"""),
-    (MD, """Without any supervised learning, character $n$-gram TF-IDF cosine already doubles the official baseline's `ALL` and exceeds the 10th participant on `Mean`, though not on `ALL` due to cross-domain scale differences. Pure delexicalized syntax alone is uninformative ($|r| < 0.2$). On WSD, max-synset similarity outperforms simplified Lesk because sentence-level gloss overlap is too sparse, causing Lesk sense flips to break valid matches.
+    (MD, """Without any supervised learning, the top train-selected measure (`lex_tfidf_char_cos`, character $n$-gram TF-IDF cosine) already more than doubles the official baseline's `ALL` and exceeds the 10th participant on `Mean`, though not on `ALL` due to cross-domain scale differences. Orienting measures by within-domain train correlation prevents cross-domain Simpson's paradox from flipping similarity signs, while ranking by oriented pooled train $r$ aligns feature selection with the primary `ALL` metric. On the matched WSD comparison (identical IDF weighting and exact-lemma fallback), max-synset similarity still outperforms simplified Lesk because single-sentence gloss overlap is too sparse and causes sense-disambiguation errors.
 
 ### 6.2 S2 — Mixtures of Measures"""),
     (CODE, """avg_runs = [average_measures(train_df, test_df, COLS, top_k=10, weighted=w) for w in (False, True)]
@@ -325,13 +325,13 @@ plt.show()
 
 group_shares = nnls_weights.groupby(feature_group).sum().round(3).to_dict()
 print("weight share per group:", group_shares)"""),
-    (MD, """Unweighted averaging of the top-10 measures suffers from redundancy across correlated lexical metrics. NNLS automatically sparsifies the vector to ~30 complementary features across lexical, WordNet, and delexicalized structural corrections, lifting `ALL` substantially, though a single global linear map still cannot correct domain offsets.
+    (MD, """Unweighted averaging of the top-10 measures suffers from redundancy across correlated lexical and semantic metrics. NNLS automatically sparsifies the vector to a compact subset of positively oriented features across lexical, WordNet, syntactic, and NER signals, lifting `ALL` further, though a single global non-negative linear map still cannot correct domain offsets.
 
 ## 7. S3 & S4 — Supervised Regressors, Domain Calibration & Ablations
 
 ### 7.1 Train-Only Model & Protocol Selection (Zero Test Leakage)"""),
     (CODE, """t0 = time.time()
-cv = model_selection_cv(train_df, COLS)
+cv = model_selection_cv(train_df, COLS, parses=parses)
 FINAL_MODEL, FINAL_PROTOCOL = select_final_system(cv)
 display(cv.set_index("model"))
 print(f"selected on train CV: model={FINAL_MODEL!r}, protocol={FINAL_PROTOCOL!r}  ({time.time() - t0:.0f}s)")"""),
@@ -420,6 +420,12 @@ print(
 
 Note: Purely syntactic ablations (`Pure syntax`, `Full syntax`) omit lexical exact-match post-processing so structural scores remain strictly isolated from surface string identity."""),
     (CODE, """t0 = time.time()
+dummy_run = constant_domain_mean_baseline(train_df, test_df)
+print(
+    f"Zero-feature constant domain-mean baseline: "
+    f"ALL={dummy_run.scores['ALL']:.4f}  ALLnorm={dummy_run.scores['ALLnorm']:.4f}  Mean={dummy_run.scores['Mean']:.4f}"
+)
+
 ablation, ablation_preds = ablation_study(table, parses)
 pv_all = ablation_pivot(ablation, "ALL")
 pv_mean = ablation_pivot(ablation, "Mean")
@@ -442,10 +448,10 @@ print(f"ablation finished in {time.time() - t0:.0f}s")"""),
     (MD, """Reading the ablation matrix:
 * **Strategies:** `S3 > S4 > S2-NNLS > S1 ≈ S2-avg`. Hand-engineered similarity measures provide an essential inductive bias on 2,234 training pairs compared to ~207k sparse coordinates in S4.
 * **Lexical backbone:** Lexical measures alone already clear the 10th-place threshold (`0.7562`).
-* **Pure vs lexicalized syntax:** Delexicalized syntax alone scores near zero as a plain ratio, reaches moderate correlation under supervised learning (`S4` outperforms `S3` here because high-dimensional POS/chunk vectors preserve construction types), and jumps substantially when lexicalized dependency triples are added.
-* **Semantic & NER:** WordNet/WSD/NER provide the strongest non-lexical boost (especially on `MSRvid` and `OnWN`), whereas train-only LSA slightly hurts due to the small 4,468-sentence corpus.
+* **Pure vs lexicalized syntax:** Note that a zero-feature constant domain-mean predictor already achieves `ALL = 0.558` (`Mean = 0.0`) purely from domain mean offsets. Delexicalized syntax alone yields genuine within-domain signal (`Mean ≈ 0.32–0.39` under S3/S4), with S4 sparse POS/chunk vectors clearing the constant-mean baseline on `ALL` (`0.632`), and adding lexicalized dependency triples lifts performance substantially.
+* **Semantic & NER:** WordNet/WSD/NER provide the strongest non-lexical boost (especially on `MSRvid` and `OnWN`), whereas train-only LSA does not improve generalization on the 4,468-sentence corpus (with all train-fitted features—IDF, TF-IDF cosine, WordNet IC, and LSA—refit strictly inside every `cv10_ALL` and `lodo_ALL` fold for a leak-free comparison).
 
-### 7.6 Text Representation View Ablation: Words vs Porter Stems vs Lemmas (T03)"""),
+### 7.6 Text Representation View Ablation: Words vs Porter Stems vs spaCy Lemmas (T03)"""),
     (CODE, """t0 = time.time()
 views = view_ablation(table, parses)
 display(views.style.format({col: "{:.4f}" for col in views.columns if col not in ("n_features", "best measure")}))
@@ -644,6 +650,8 @@ macros |= {
     "nerOnlySpacy": ner_agree["only spaCy"],
     "nerOnlyNltk": ner_agree["only NLTK"],
     "nerAgree": ner_agree["entity-set Jaccard ≥ .5"],
+    "nerAgreeCond": ner_agree["agree | both find"],
+    "dummyALL": dummy_run.scores["ALL"],
 }
 for feat_set in pv_all.index:
     clean_key = "".join(ch for ch in feat_set if ch.isalpha())

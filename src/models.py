@@ -11,8 +11,9 @@ from typing import Any, Callable, Mapping, Sequence
 import numpy as np
 import pandas as pd
 import scipy.sparse as sp
-from joblib import Parallel, delayed
-from sklearn.base import BaseEstimator, RegressorMixin, clone
+from joblib import Parallel, delayed, parallel_backend
+from threadpoolctl import threadpool_limits
+from sklearn.base import BaseEstimator, RegressorMixin
 from sklearn.decomposition import TruncatedSVD
 from sklearn.ensemble import HistGradientBoostingRegressor
 from sklearn.feature_extraction.text import TfidfVectorizer
@@ -35,15 +36,30 @@ from src.config import (
 from src.data import STSDataset
 from src.evaluation import evaluate_predictions, paired_bootstrap_all, pearson_r
 from src.features_lexical import (
+    LEXICAL_TRAIN_FITTED_COLS,
     VIEWS,
     char_string,
     extract_lexical_features,
+    extract_lexical_train_fitted,
     extract_view_features,
     fit_lexical_resources,
     lemmas,
 )
-from src.features_semantic import extract_semantic_features, fit_semantic_resources, synset_bag
-from src.features_syntactic import chunk_sequence, dep_triples, extract_syntactic_features
+from src.features_semantic import (
+    LSA_TRAIN_FITTED_COLS,
+    SEMANTIC_TRAIN_FITTED_COLS,
+    extract_semantic_features,
+    extract_semantic_train_fitted,
+    fit_semantic_resources,
+    synset_bag,
+)
+from src.features_syntactic import (
+    SYNTACTIC_TRAIN_FITTED_COLS,
+    chunk_sequence,
+    dep_triples,
+    extract_syntactic_features,
+    extract_syntactic_train_fitted,
+)
 from src.preprocessing import ParsedSentence, build_or_load_parse_cache, corpus_stats_from_parses
 
 META_COLS: list[str] = ["split", "dataset", "s1", "s2", "score"]
@@ -61,6 +77,12 @@ STRATEGY_LABELS: dict[str, str] = {
     "avg": "S2 unweighted avg",
     "nnls": "S2 NNLS-weighted avg",
 }
+TRAIN_FITTED_COLS: frozenset[str] = frozenset(
+    LEXICAL_TRAIN_FITTED_COLS
+    + SYNTACTIC_TRAIN_FITTED_COLS
+    + SEMANTIC_TRAIN_FITTED_COLS
+    + LSA_TRAIN_FITTED_COLS
+)
 
 
 # --------------------------------------------------------------------------- features
@@ -69,7 +91,7 @@ STRATEGY_LABELS: dict[str, str] = {
 def build_feature_table(
     train: Mapping[str, STSDataset],
     test: Mapping[str, STSDataset],
-    cache_name: str | None = "features_v2.pkl",
+    cache_name: str | None = "features_v3.pkl",
     verbose: bool = True,
 ) -> pd.DataFrame:
     """Assemble metadata and train-only-fitted features for all train and test pairs."""
@@ -156,7 +178,7 @@ def make_regressor(name: str) -> BaseEstimator:
     raise ValueError(f"Unknown regressor: {name}")
 
 
-def tune_svr(x: np.ndarray, y: np.ndarray, n_splits: int = 5) -> BaseEstimator:
+def tune_svr(x: np.ndarray, y: np.ndarray, n_splits: int = 5, n_jobs: int = -1) -> BaseEstimator:
     """Grid-search SVR hyperparameters C, gamma, and epsilon using K-fold CV on train data."""
     grid = GridSearchCV(
         make_regressor("svr"),
@@ -167,35 +189,48 @@ def tune_svr(x: np.ndarray, y: np.ndarray, n_splits: int = 5) -> BaseEstimator:
         },
         cv=KFold(n_splits, shuffle=True, random_state=RANDOM_SEED),
         scoring="neg_mean_squared_error",
-        n_jobs=-1,
+        n_jobs=n_jobs,
     )
-    grid.fit(x, y)
+    with parallel_backend("threading"):
+        grid.fit(x, y)
     return grid.best_estimator_
 
 
 class StackedEnsemble(BaseEstimator, RegressorMixin):
     """Out-of-fold stack of Ridge, RBF-SVR, and GBDT blended via non-negative least squares."""
 
-    def __init__(self, base: tuple[str, ...] = ("ridge", "svr", "gbdt"), n_splits: int = 5, tune: bool = True) -> None:
-        """Store base regressor names, OOF split count, and SVR tuning flag."""
+    def __init__(
+        self,
+        base: tuple[str, ...] = ("ridge", "svr", "gbdt"),
+        n_splits: int = 5,
+        tune: bool = True,
+        tune_splits: int = 3,
+    ) -> None:
+        """Store base regressor names, OOF split count, SVR tuning flag, and inner tuning splits."""
         self.base = base
         self.n_splits = n_splits
         self.tune = tune
-
-    def _make_base(self, name: str, x: np.ndarray, y: np.ndarray) -> BaseEstimator:
-        """Build or hyperparameter-tune one base estimator."""
-        return tune_svr(x, y) if (name == "svr" and self.tune) else make_regressor(name)
+        self.tune_splits = tune_splits
 
     def fit(self, x: np.ndarray, y: np.ndarray) -> "StackedEnsemble":
-        """Fit out-of-fold base estimators, NNLS blender, and full-data base models."""
+        """Fit leak-free out-of-fold base estimators, NNLS blender, and full-data base models."""
         x_arr, y_arr = np.asarray(x), np.asarray(y)
-        protos = {name: self._make_base(name, x_arr, y_arr) for name in self.base}
         oof = np.zeros((len(y_arr), len(self.base)), dtype=float)
         for tr_idx, va_idx in KFold(self.n_splits, shuffle=True, random_state=RANDOM_SEED).split(x_arr):
             for col_idx, name in enumerate(self.base):
-                oof[va_idx, col_idx] = clone(protos[name]).fit(x_arr[tr_idx], y_arr[tr_idx]).predict(x_arr[va_idx])
+                est = (
+                    tune_svr(x_arr[tr_idx], y_arr[tr_idx], n_splits=self.tune_splits, n_jobs=1)
+                    if (name == "svr" and self.tune)
+                    else make_regressor(name).fit(x_arr[tr_idx], y_arr[tr_idx])
+                )
+                oof[va_idx, col_idx] = est.predict(x_arr[va_idx])
         self.blender_ = LinearRegression(positive=True).fit(oof, y_arr)
-        self.models_ = [clone(protos[name]).fit(x_arr, y_arr) for name in self.base]
+        self.models_ = [
+            tune_svr(x_arr, y_arr, n_splits=self.tune_splits)
+            if (name == "svr" and self.tune)
+            else make_regressor(name).fit(x_arr, y_arr)
+            for name in self.base
+        ]
         self.weights_ = dict(zip(self.base, self.blender_.coef_))
         return self
 
@@ -262,6 +297,55 @@ def _cv_splits(train_df: pd.DataFrame, scheme: str, n_splits: int) -> list[tuple
     raise ValueError(f"Unknown CV scheme: {scheme}")
 
 
+def _fold_train_fitted_overrides(
+    train_df: pd.DataFrame,
+    tr: np.ndarray,
+    va: np.ndarray,
+    parses: Mapping[str, ParsedSentence],
+    target_cols: frozenset[str],
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Refit all requested train-fitted features (IDF, TF-IDF, WordNet IC, LSA) on fold train only."""
+    tr_df, va_df = train_df.iloc[tr], train_df.iloc[va]
+    tr_parses = [parses[s] for s in pd.concat([tr_df.s1, tr_df.s2])]
+    tr_pairs = [(parses[a], parses[b]) for a, b in zip(tr_df.s1, tr_df.s2)]
+    va_pairs = [(parses[a], parses[b]) for a, b in zip(va_df.s1, va_df.s2)]
+    stats = corpus_stats_from_parses(tr_parses)
+
+    tr_parts: list[pd.DataFrame] = []
+    va_parts: list[pd.DataFrame] = []
+
+    if target_cols & set(LEXICAL_TRAIN_FITTED_COLS):
+        lex_res = fit_lexical_resources(tr_parses, stats)
+        tr_parts.append(extract_lexical_train_fitted(tr_pairs, lex_res))
+        va_parts.append(extract_lexical_train_fitted(va_pairs, lex_res))
+
+    if target_cols & set(SYNTACTIC_TRAIN_FITTED_COLS):
+        tr_parts.append(extract_syntactic_train_fitted(tr_pairs, stats["lemma"]))
+        va_parts.append(extract_syntactic_train_fitted(va_pairs, stats["lemma"]))
+
+    need_sem = bool(target_cols & set(SEMANTIC_TRAIN_FITTED_COLS))
+    need_lsa = bool(target_cols & set(LSA_TRAIN_FITTED_COLS))
+    if need_sem or need_lsa:
+        sem_res = fit_semantic_resources(tr_parses, stats["lemma"], fit_ic=need_sem, fit_lsa=need_lsa)
+        tr_parts.append(extract_semantic_train_fitted(tr_pairs, sem_res, include_semantic=need_sem, include_lsa=need_lsa))
+        va_parts.append(extract_semantic_train_fitted(va_pairs, sem_res, include_semantic=need_sem, include_lsa=need_lsa))
+
+    if not tr_parts:
+        return pd.DataFrame(index=range(len(tr))), pd.DataFrame(index=range(len(va)))
+    return pd.concat(tr_parts, axis=1), pd.concat(va_parts, axis=1)
+
+
+def build_cv_fold_overrides(
+    train_df: pd.DataFrame,
+    splits: Sequence[tuple[np.ndarray, np.ndarray]],
+    parses: Mapping[str, ParsedSentence],
+    cols: Sequence[str] | None = None,
+) -> list[tuple[pd.DataFrame, pd.DataFrame]]:
+    """Precompute leak-free fold-fitted feature overrides once per CV split for reuse across runs."""
+    target_cols = TRAIN_FITTED_COLS if cols is None else frozenset(col for col in cols if col in TRAIN_FITTED_COLS)
+    return [_fold_train_fitted_overrides(train_df, tr, va, parses, target_cols) for tr, va in splits]
+
+
 def cross_validate(
     train_df: pd.DataFrame,
     cols: list[str],
@@ -270,6 +354,8 @@ def cross_validate(
     n_splits: int = N_FOLDS,
     n_jobs: int = -1,
     use_exact_match: bool = True,
+    parses: Mapping[str, ParsedSentence] | None = None,
+    fold_overrides: Sequence[tuple[pd.DataFrame, pd.DataFrame]] | None = None,
 ) -> dict[str, float]:
     """Run train-only CV (kfold, kfold_specialized, or lodo) and score pooled OOF predictions."""
     x = train_df[cols].to_numpy()
@@ -277,7 +363,27 @@ def cross_validate(
     factory = _cv_factory(model)
     splits = _cv_splits(train_df, scheme, n_splits)
 
-    fold_preds = Parallel(n_jobs=n_jobs)(delayed(_fit_predict)(factory, x[tr], y[tr], x[va]) for tr, va in splits)
+    fitted_pairs = [(idx, col) for idx, col in enumerate(cols) if col in TRAIN_FITTED_COLS]
+    overrides = fold_overrides
+    if overrides is None and parses is not None and fitted_pairs:
+        overrides = build_cv_fold_overrides(train_df, splits, parses, cols)
+
+    fold_inputs: list[tuple[np.ndarray, np.ndarray, np.ndarray]] = []
+    for fold_idx, (tr, va) in enumerate(splits):
+        x_tr, x_va = x[tr], x[va]
+        if overrides is not None and fitted_pairs:
+            tr_ov, va_ov = overrides[fold_idx]
+            x_tr, x_va = x_tr.copy(), x_va.copy()
+            for col_idx, col_name in fitted_pairs:
+                if col_name in tr_ov.columns:
+                    x_tr[:, col_idx] = tr_ov[col_name].to_numpy()
+                    x_va[:, col_idx] = va_ov[col_name].to_numpy()
+        fold_inputs.append((x_tr, y[tr], x_va))
+
+    with threadpool_limits(limits=1):
+        fold_preds = Parallel(n_jobs=n_jobs, prefer="threads")(
+            delayed(_fit_predict)(factory, x_tr, y_tr, x_va) for x_tr, y_tr, x_va in fold_inputs
+        )
     oof = np.zeros(len(y), dtype=float)
     for (_, va_idx), preds in zip(splits, fold_preds):
         oof[va_idx] = preds
@@ -415,23 +521,59 @@ def run_router(
 # --------------------------------------------------------------------------- unsupervised aggregation
 
 
+def _within_domain_train_r(train_df: pd.DataFrame, col: str) -> float:
+    """Compute size-weighted mean of per-domain train Pearson r to avoid Simpson's paradox.
+
+    Domains where ``col`` is constant yield ``pearson_r == 0.0`` and still contribute their
+    sample size to the denominator, pulling the weighted mean slightly toward zero.
+    """
+    total_n = 0
+    weighted_r = 0.0
+    for dataset in TRAIN_DATASETS:
+        sub = train_df[train_df.dataset == dataset]
+        if len(sub) > 1:
+            weighted_r += len(sub) * pearson_r(sub.score, sub[col])
+            total_n += len(sub)
+    return weighted_r / total_n if total_n else pearson_r(train_df.score, train_df[col])
+
+
+def constant_domain_mean_baseline(train_df: pd.DataFrame, test_df: pd.DataFrame) -> TestRun:
+    """Zero-feature baseline predicting each training domain's mean score under DOMAIN_PROTOCOL."""
+    domain_means: dict[str | None, float] = {
+        None: float(train_df.score.mean()),
+        **{d: float(train_df[train_df.dataset == d].score.mean()) for d in TRAIN_DATASETS},
+    }
+    pred = np.array([domain_means[DOMAIN_PROTOCOL[d]] for d in test_df.dataset], dtype=float)
+    return _build_test_run("constant-domain-mean", test_df, pred)
+
+
 def plain_measures(train_df: pd.DataFrame, test_df: pd.DataFrame, cols: list[str]) -> pd.DataFrame:
-    """Score every single feature directly as a similarity measure oriented by train Pearson r."""
+    """Score every single feature directly: orient by within-domain train r, rank by oriented pooled train r."""
     gold = _by_dataset(test_df, test_df.score.to_numpy())
     rows: list[dict[str, Any]] = []
     for col in cols:
         r_train = pearson_r(train_df.score, train_df[col])
-        sign = 1.0 if r_train >= 0.0 else -1.0
+        r_within = _within_domain_train_r(train_df, col)
+        sign = 1.0 if r_within >= 0.0 else -1.0
         metrics = evaluate_predictions(gold, _by_dataset(test_df, sign * test_df[col].to_numpy()), TEST_DATASETS)
-        rows.append({"feature": col, "group": feature_group(col), "train_r": r_train, "sign": sign, **metrics})
+        rows.append(
+            {
+                "feature": col,
+                "group": feature_group(col),
+                "train_r": r_train,
+                "train_within_r": r_within,
+                "oriented_train_r": sign * r_train,
+                "sign": sign,
+                **metrics,
+            }
+        )
     df = pd.DataFrame(rows)
-    order = df.train_r.abs().sort_values(ascending=False).index
-    return df.loc[order].reset_index(drop=True)
+    return df.sort_values(["oriented_train_r", "train_within_r"], ascending=[False, False]).reset_index(drop=True)
 
 
 def _oriented_scaled(train_df: pd.DataFrame, test_df: pd.DataFrame, cols: list[str]) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Orient features by train correlation sign and min-max scale to [0, 1] using train bounds."""
-    sign = pd.Series({col: 1.0 if pearson_r(train_df.score, train_df[col]) >= 0.0 else -1.0 for col in cols})
+    """Orient features by within-domain train correlation sign and min-max scale to [0, 1] using train bounds."""
+    sign = pd.Series({col: 1.0 if _within_domain_train_r(train_df, col) >= 0.0 else -1.0 for col in cols})
     tr_oriented, te_oriented = train_df[cols] * sign, test_df[cols] * sign
     low, high = tr_oriented.min(), tr_oriented.max()
     span = (high - low).replace(0.0, 1.0)
@@ -447,7 +589,13 @@ def average_measures(
 ) -> TestRun:
     """Combine measures via unweighted top-k average or NNLS-weighted average."""
     if not weighted:
-        ranked = pd.Series({col: pearson_r(train_df.score, train_df[col]) for col in cols}).abs().sort_values(ascending=False)
+        ranked = pd.Series(
+            {
+                col: (1.0 if _within_domain_train_r(train_df, col) >= 0.0 else -1.0)
+                * pearson_r(train_df.score, train_df[col])
+                for col in cols
+            }
+        ).sort_values(ascending=False)
         chosen = list(ranked.index[:top_k])
         _, scaled_test = _oriented_scaled(train_df, test_df, chosen)
         pred = 5.0 * scaled_test.mean(axis=1).to_numpy()
@@ -600,13 +748,23 @@ def model_selection_cv(
     train_df: pd.DataFrame,
     cols: list[str],
     models: Sequence[str] = ("ridge", "loglin", "svr", "gbdt", "stack"),
+    parses: Mapping[str, ParsedSentence] | None = None,
 ) -> pd.DataFrame:
     """Run train-only kfold, kfold_specialized, and lodo CV across candidate regressors."""
+    schemes = ("kfold", "kfold_specialized", "lodo")
+    scheme_overrides: dict[str, list[tuple[pd.DataFrame, pd.DataFrame]] | None] = {
+        scheme: build_cv_fold_overrides(train_df, _cv_splits(train_df, scheme, N_FOLDS), parses, cols)
+        if parses is not None
+        else None
+        for scheme in schemes
+    }
     rows: list[dict[str, Any]] = []
     for model_name in models:
         row: dict[str, Any] = {"model": model_name}
-        for scheme in ("kfold", "kfold_specialized", "lodo"):
-            metrics = cross_validate(train_df, cols, model_name, scheme)
+        for scheme in schemes:
+            metrics = cross_validate(
+                train_df, cols, model_name, scheme, fold_overrides=scheme_overrides[scheme]
+            )
             row[f"{scheme}_ALL"] = metrics[f"{scheme}_ALL"]
             row[f"{scheme}_Mean"] = metrics[f"{scheme}_Mean"]
         rows.append(row)
@@ -661,6 +819,8 @@ def ablation_study(
     """Run the feature-group x strategy (S1-S4) x protocol ablation matrix with bootstrap p-values."""
     train_df, test_df = split_tables(table)
     gold = _by_dataset(test_df, test_df.score.to_numpy())
+    kfold_overrides = build_cv_fold_overrides(train_df, _cv_splits(train_df, "kfold", N_FOLDS), parses)
+    lodo_overrides = build_cv_fold_overrides(train_df, _cv_splits(train_df, "lodo", N_FOLDS), parses)
     rows: list[dict[str, Any]] = []
     preds: dict[tuple[str, str], dict[str, np.ndarray]] = {}
 
@@ -683,8 +843,8 @@ def ablation_study(
             average_measures(train_df, test_df, cols, weighted=True),
         )
 
-        cv_svr = cross_validate(train_df, cols, "svr", "kfold", use_exact_match=use_exact)
-        lodo_svr = cross_validate(train_df, cols, "svr", "lodo", use_exact_match=use_exact)
+        cv_svr = cross_validate(train_df, cols, "svr", "kfold", use_exact_match=use_exact, fold_overrides=kfold_overrides)
+        lodo_svr = cross_validate(train_df, cols, "svr", "lodo", use_exact_match=use_exact, fold_overrides=lodo_overrides)
         for model_name in models:
             domain_models = fit_domain_models(train_df, cols, model_name)
             for proto, run in (
@@ -713,7 +873,7 @@ def ablation_study(
 
 
 def view_ablation(table: pd.DataFrame, parses: Mapping[str, ParsedSentence]) -> pd.DataFrame:
-    """Compare raw words, Porter stems, and WordNet lemmas across strategies 1-3."""
+    """Compare raw words, Porter stems, and spaCy lemmas across strategies 1-3."""
     train_df, test_df = split_tables(table)
     train_parses = [parses[sent] for sent in pd.concat([train_df.s1, train_df.s2])]
     rows: list[dict[str, Any]] = []

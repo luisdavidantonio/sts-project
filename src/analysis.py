@@ -561,7 +561,14 @@ def ner_agreement(
     total = len(unique_sents)
     if total == 0:
         return pd.Series(
-            {"sentences": 0, "both find entities": 0.0, "only spaCy": 0.0, "only NLTK": 0.0, "entity-set Jaccard ≥ .5": 0.0}
+            {
+                "sentences": 0,
+                "both find entities": 0.0,
+                "only spaCy": 0.0,
+                "only NLTK": 0.0,
+                "entity-set Jaccard ≥ .5": 0.0,
+                "agree | both find": 0.0,
+            }
         )
 
     spacy_ner_labels = {"PERSON", "ORG", "GPE", "LOC", "FAC", "NORP"}
@@ -581,6 +588,7 @@ def ner_agreement(
             "only spaCy": only_spacy / total,
             "only NLTK": only_nltk / total,
             "entity-set Jaccard ≥ .5": agree / total,
+            "agree | both find": agree / both if both else 0.0,
         }
     )
 
