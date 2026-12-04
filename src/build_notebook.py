@@ -293,7 +293,7 @@ display(demo_row[demo_cols].round(3))"""),
 
 | Strategy | What is Learned | Implementation |
 |---|---|---|
-| **S1** Plain measure | Nothing: one measure *is* the score | Best single measure per dimension selected on within-domain train $r$ |
+| **S1** Plain measure | Nothing: one measure *is* the score | Oriented by within-domain train $r$; best measure selected on oriented pooled train $r$ |
 | **S2** Mixture of measures | Unweighted top-10 mean or NNLS linear combination | Within-domain-oriented train min–max scaling + `LinearRegression(positive=True)` |
 | **S3** ML on similarity vector | Non-linear regressor over 165 engineered measures | Ridge, Log-linear, RBF-SVR (tuned), HistGBR, Stacked Ensemble |
 | **S4** ML on sentence representations | Regressor directly over $\\lvert v_1 - v_2\\rvert$ and $v_1 \\odot v_2$ | Train-fitted sparse TF-IDF views with Ridge & RBF-SVR |
@@ -310,7 +310,7 @@ wsd = plain.set_index("feature").loc[
 ]
 display(Markdown("**WSD (T06): matched IDF-weighted Lesk single-sense vs max-over-synsets path similarity**"))
 display(wsd)"""),
-    (MD, """Without any supervised learning, character $n$-gram TF-IDF cosine already doubles the official baseline's `ALL` and exceeds the 10th participant on `Mean`, though not on `ALL` due to cross-domain scale differences. Orienting measures by within-domain train correlation prevents cross-domain Simpson's paradox from flipping similarity signs. On the matched WSD comparison (identical IDF weighting and exact-lemma fallback), max-synset similarity still outperforms simplified Lesk because single-sentence gloss overlap is too sparse and causes sense-disambiguation errors.
+    (MD, """Without any supervised learning, the top train-selected measure (`lex_tfidf_char_cos`, character $n$-gram TF-IDF cosine) already more than doubles the official baseline's `ALL` and exceeds the 10th participant on `Mean`, though not on `ALL` due to cross-domain scale differences. Orienting measures by within-domain train correlation prevents cross-domain Simpson's paradox from flipping similarity signs, while ranking by oriented pooled train $r$ aligns feature selection with the primary `ALL` metric. On the matched WSD comparison (identical IDF weighting and exact-lemma fallback), max-synset similarity still outperforms simplified Lesk because single-sentence gloss overlap is too sparse and causes sense-disambiguation errors.
 
 ### 6.2 S2 — Mixtures of Measures"""),
     (CODE, """avg_runs = [average_measures(train_df, test_df, COLS, top_k=10, weighted=w) for w in (False, True)]
@@ -325,13 +325,13 @@ plt.show()
 
 group_shares = nnls_weights.groupby(feature_group).sum().round(3).to_dict()
 print("weight share per group:", group_shares)"""),
-    (MD, """Unweighted averaging of the top-10 measures suffers from redundancy across correlated lexical metrics. NNLS automatically sparsifies the vector to ~30 complementary features across lexical, WordNet, and delexicalized structural corrections, lifting `ALL` substantially, though a single global linear map still cannot correct domain offsets.
+    (MD, """Unweighted averaging of the top-10 measures suffers from redundancy across correlated lexical and semantic metrics. NNLS automatically sparsifies the vector to a compact subset of positively oriented features across lexical, WordNet, syntactic, and NER signals, lifting `ALL` further, though a single global non-negative linear map still cannot correct domain offsets.
 
 ## 7. S3 & S4 — Supervised Regressors, Domain Calibration & Ablations
 
 ### 7.1 Train-Only Model & Protocol Selection (Zero Test Leakage)"""),
     (CODE, """t0 = time.time()
-cv = model_selection_cv(train_df, COLS)
+cv = model_selection_cv(train_df, COLS, parses=parses)
 FINAL_MODEL, FINAL_PROTOCOL = select_final_system(cv)
 display(cv.set_index("model"))
 print(f"selected on train CV: model={FINAL_MODEL!r}, protocol={FINAL_PROTOCOL!r}  ({time.time() - t0:.0f}s)")"""),
@@ -449,7 +449,7 @@ print(f"ablation finished in {time.time() - t0:.0f}s")"""),
 * **Strategies:** `S3 > S4 > S2-NNLS > S1 ≈ S2-avg`. Hand-engineered similarity measures provide an essential inductive bias on 2,234 training pairs compared to ~207k sparse coordinates in S4.
 * **Lexical backbone:** Lexical measures alone already clear the 10th-place threshold (`0.7562`).
 * **Pure vs lexicalized syntax:** Note that a zero-feature constant domain-mean predictor already achieves `ALL = 0.558` (`Mean = 0.0`) purely from domain mean offsets. Delexicalized syntax alone yields genuine within-domain signal (`Mean ≈ 0.32–0.39` under S3/S4), with S4 sparse POS/chunk vectors clearing the constant-mean baseline on `ALL` (`0.632`), and adding lexicalized dependency triples lifts performance substantially.
-* **Semantic & NER:** WordNet/WSD/NER provide the strongest non-lexical boost (especially on `MSRvid` and `OnWN`), whereas train-only LSA (fitted strictly per CV fold in `cv10_ALL`/`lodo_ALL`) does not improve generalization on the 4,468-sentence corpus.
+* **Semantic & NER:** WordNet/WSD/NER provide the strongest non-lexical boost (especially on `MSRvid` and `OnWN`), whereas train-only LSA does not improve generalization on the 4,468-sentence corpus (with all train-fitted features—IDF, TF-IDF cosine, WordNet IC, and LSA—refit strictly inside every `cv10_ALL` and `lodo_ALL` fold for a leak-free comparison).
 
 ### 7.6 Text Representation View Ablation: Words vs Porter Stems vs spaCy Lemmas (T03)"""),
     (CODE, """t0 = time.time()

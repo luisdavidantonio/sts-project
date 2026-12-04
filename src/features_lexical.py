@@ -480,6 +480,54 @@ def extract_lexical_features(pairs: Sequence[Pair], res: LexicalResources) -> pd
     return df
 
 
+LEXICAL_TRAIN_FITTED_COLS: tuple[str, ...] = (
+    "lex_wwc_word",
+    "lex_wwc_lemma",
+    "lex_softcard_jac",
+    "lex_softcard_dice",
+    "lex_softcard_cmin",
+    "lex_ic_diff",
+    "lex_tfidf_lemma_cos",
+    "lex_tfidf_char_cos",
+)
+
+
+def extract_lexical_train_fitted(pairs: Sequence[Pair], res: LexicalResources) -> pd.DataFrame:
+    """Recompute only the train-fitted lexical features (IDF/IC/TF-IDF) for leak-free CV folds."""
+    words_left_list = [words(left) for left, _ in pairs]
+    words_right_list = [words(right) for _, right in pairs]
+    str_left_list = [" ".join(toks) for toks in words_left_list]
+    str_right_list = [" ".join(toks) for toks in words_right_list]
+    lem_left_list = [lemmas(left) for left, _ in pairs]
+    lem_right_list = [lemmas(right) for _, right in pairs]
+
+    lower_stats, lemma_stats = res.stats["lower"], res.stats["lemma"]
+    rows: list[dict[str, float]] = []
+    for wl, wr, ll, lr in zip(words_left_list, words_right_list, lem_left_list, lem_right_list):
+        m_wl, m_wr = merge_compounds(wl, wr)
+        m_ll, m_lr = merge_compounds(ll, lr)
+        sc_jac, sc_dice, sc_c1, sc_c2 = soft_cardinality(m_wl, m_wr, lower_stats)
+        ic_left = sum(lemma_stats.ic(tok) for tok in m_ll)
+        ic_right = sum(lemma_stats.ic(tok) for tok in m_lr)
+        rows.append(
+            {
+                "lex_wwc_word": weighted_word_coverage(m_wl, m_wr, lower_stats),
+                "lex_wwc_lemma": weighted_word_coverage(m_ll, m_lr, lemma_stats),
+                "lex_softcard_jac": sc_jac,
+                "lex_softcard_dice": sc_dice,
+                "lex_softcard_cmin": min(sc_c1, sc_c2),
+                "lex_ic_diff": abs(ic_left - ic_right) / max(1e-9, ic_left + ic_right),
+            }
+        )
+
+    df = pd.DataFrame(rows)
+    df["lex_tfidf_lemma_cos"] = _rowwise_cosine(
+        res.tfidf_lemma, [" ".join(toks) for toks in lem_left_list], [" ".join(toks) for toks in lem_right_list]
+    )
+    df["lex_tfidf_char_cos"] = _rowwise_cosine(res.tfidf_char, str_left_list, str_right_list)
+    return df
+
+
 def extract_view_features(
     pairs: Sequence[Pair], view: str, train_parses: Sequence[ParsedSentence]
 ) -> pd.DataFrame:
