@@ -1,7 +1,0 @@
-features,S1 plain (best measure),S2 unweighted avg,S2 NNLS-weighted avg,S3 RIDGE · unified,S3 SVR · unified,S3 GBDT · unified,S4 RIDGE · unified,S4 SVR · unified,S3 RIDGE · specialized,S3 SVR · specialized,S3 GBDT · specialized,S4 RIDGE · specialized,S4 SVR · specialized
-Lexical,0.001,0.001,0.001,0.001,0.001,0.001,0.001,0.001,0.001,0.001,0.001,0.001,0.001
-Pure syntax,0.001,0.001,0.001,0.001,0.001,0.001,0.001,0.001,0.001,0.001,0.001,0.001,0.001
-Full syntax,0.001,0.001,0.001,0.001,0.001,0.001,0.001,0.001,0.001,0.001,0.001,0.001,0.001
-Lex + Syn,0.001,0.001,0.001,0.001,0.001,0.001,0.001,0.001,0.001,0.001,0.001,0.001,0.001
-Lex + Syn + Sem/NER,0.001,0.001,0.001,0.001,0.001,0.001,0.001,0.001,0.001,1.0,0.001,0.001,0.001
-All (+ LSA),0.001,0.001,0.001,0.001,0.001,0.001,0.001,0.001,0.001,0.001,0.001,0.001,0.001

@@ -1,7 +1,7 @@
 # STS project: review of `sts.ipynb` and course-coverage checklist
 
 Notebook reviewed: the single-notebook version `sts.ipynb` (ALL 0.8413, S3+S4 ensemble with LSA).
-Reworked notebook: [`notebooks/sts-Chakraborty-Antonio.ipynb`](../notebooks/sts-Chakraborty-Antonio.ipynb). It is self-contained (no `src/` imports) and reads the data from `data/resources/` (or `STS_DATA_DIR`).
+Reworked notebook: [`notebooks/sts-Chakraborty-Antonio.ipynb`](../notebooks/sts-Chakraborty-Antonio.ipynb). It is self-contained and reads the data from `data/resources/` (or `STS_DATA_DIR`).
 
 Sources checked:
 - The assignment PDF. It matches the lab site's project page word for word: https://smedina-upc.github.io/ihlt/sts/index.html, source `sts/sts.md` in the `smedina-upc/ihlt` repository.
