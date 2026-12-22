@@ -97,7 +97,7 @@ Legend: ✅ taught in IHLT and used · ➕ extension, justified in the notebook 
 
 ## 4. Results of the reworked notebook
 
-Run from scratch (archives extracted, sentences parsed) in about 2.5 minutes on a laptop CPU. A second run gave identical outputs.
+Run from scratch (archives extracted, sentences parsed) in about 50 seconds on an 18-core laptop CPU. A second run gave identical outputs.
 
 | System | Test ALL | Official rank (of 90) | Notes |
 |---|---|---|---|
@@ -117,5 +117,5 @@ Findings worth presenting (all discussed in the notebook):
 ## 5. Things to double-check before submitting
 
 - Run the notebook once on Colab (Runtime → Run all) with the four `.tgz` files from the project page uploaded to `/content`. I tested it locally with the `.tar` versions; the code accepts both.
-- The slides (`sts-Chakraborty-Antonio.pdf`) still need to be made. The five figures and the tables in Sections 9–11 are meant to be reused there.
+- The slides are in [`presentation/`](../presentation/sts-SohamChakraborty-LuisDavidLandichoAntonio.pdf).
 - The final system is 2nd, not 1st as in the old notebook. That was our deliberate choice: course-aligned techniques over the best score. The ensemble that would be 1st is in the appendix, and it is worth mentioning in the presentation.
