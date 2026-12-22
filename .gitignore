@@ -4,7 +4,7 @@ __pycache__/
 .ipynb_checkpoints/
 
 # SemEval-2012 data (licensed, not redistributed) and parse cache
-data/resources
+data/
 cache/
 
 # OS, editor and local tool state
