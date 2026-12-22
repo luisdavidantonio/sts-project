@@ -42,7 +42,6 @@ Sources checked:
 **Optional experiments (appendix, not in the final system):**
 - LSA cosine (embedding-rule risk; it also generalises badly: train 0.70 vs test 0.47 in the original run).
 - S4: ridge directly on sparse `[|v1-v2|, v1*v2]` TF-IDF pair representations.
-- The S3+S4 average.
 
 **Removed:**
 - The 11 self-check cells and the per-cell timers.
@@ -93,7 +92,7 @@ Legend: ✅ taught in IHLT and used · ➕ extension, justified in the notebook 
 | Learned weights (NNLS) and regression on the vector of measures (Ridge, SVR) | Asked for explicitly by the project's "Strategies" slide ("Use ML to learn weights for weighted average", "predict a score from a vector of distances"). SVMs are mentioned in Lectures 6 and 7 |
 | Per-domain ("specialised") models | The dataset name of each test file was part of the official release; UKP and TakeLab trained one model per dataset. We compare unified vs specialised and choose between them on train CV only |
 | WordNet word alignment (Mihalcea et al., 2006) | It combines the Lab 5 similarities into a sentence score. Used by UNT, UKP and others in the task |
-| LSA, S4, S3+S4 (appendix only) | Shown as optional experiments and not used in the final system |
+| LSA, S4 (appendix only) | Shown as optional experiments and not used in the final system |
 
 ## 4. Results of the reworked notebook
 
@@ -103,7 +102,6 @@ Run from scratch (archives extracted, sentences parsed) in about 50 seconds on a
 |---|---|---|---|
 | Original final system (S3+S4 ensemble incl. LSA) | 0.8413 | 1 | Uses LSA and S4 |
 | **New final system** (S3: Ridge α=10, per-dataset, L+S+Sem) | **0.8195** | **2** | Course techniques plus justified extensions. ALLnorm 0.8589 (2nd), **Mean 0.6852 (1st of all runs)** |
-| Optional: S3+S4 average (appendix) | 0.8546 | 1 | Train CV 0.888; reported, not used as final |
 | Best lab exercise (lemma Jaccard) | 0.5106 | — | Starting point |
 
 The Results part of the grade saturates at 0.7562, so it is 10/10 for both the old and the new final system.
@@ -118,4 +116,4 @@ Findings worth presenting (all discussed in the notebook):
 
 - Run the notebook once on Colab (Runtime → Run all) with the four `.tgz` files from the project page uploaded to `/content`. I tested it locally with the `.tar` versions; the code accepts both.
 - The slides are in [`presentation/`](../presentation/sts-SohamChakraborty-LuisDavidLandichoAntonio.pdf).
-- The final system is 2nd, not 1st as in the old notebook. That was our deliberate choice: course-aligned techniques over the best score. The ensemble that would be 1st is in the appendix, and it is worth mentioning in the presentation.
+- The final system is 2nd, not 1st as in the old notebook. That was our deliberate choice: course-aligned techniques over the best score.
